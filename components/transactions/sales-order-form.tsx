@@ -724,7 +724,6 @@ export function SalesOrderForm({
             warranty: false,
             invoiceType,
             deliveryWarehouse,
-            salesEmployee,
             warehouse: readItemValue(
               itemDetails,
               "Warehouse",
