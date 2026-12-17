@@ -25,7 +25,7 @@ export async function getSalesEmployees(
     });
     debugger;
     const response = await fetch(
-        `${API_ROUTES.apiBaseUrl}${API_ROUTES.getSalesEmployee}`,
+        `${API_ROUTES.getSalesEmployee}`,
         {
             method: "POST",
             headers: {

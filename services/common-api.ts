@@ -24,8 +24,7 @@ export interface Approval {
 }
 
 export interface DeliveryWarehouse {
-  code: string;
-  name: string;
+  whsCode: string;
 }
 
 type ApiRow = Record<string, unknown>;

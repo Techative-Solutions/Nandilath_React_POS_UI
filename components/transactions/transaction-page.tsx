@@ -48,6 +48,8 @@ import type {
   CreateBusinessTransactionInput,
   TransactionKind,
 } from "@/types/pos";
+import SalesInvoicePage from "./sales-invoice-form";
+//import SalesInvoice from "./sales-invoice-form";
 
 type TransactionConfig = {
   kind: TransactionKind;
@@ -277,7 +279,7 @@ const configs: Record<TransactionKind, TransactionConfig> = {
   },
   "sales-order": {
     kind: "sales-order",
-    page: "Sale Order",
+    page: "Sales Order",
     title: "Sales orders",
     description: "Manage customer orders from confirmation to fulfilment.",
     eyebrow: "SALES · FULFILMENT",
@@ -309,7 +311,7 @@ const configs: Record<TransactionKind, TransactionConfig> = {
   },
   "sales-return": {
     kind: "sales-return",
-    page: "Sale Return",
+    page: "Sales Return",
     title: "Sales returns",
     description: "Review returned items, link original invoices, and track refunds.",
     eyebrow: "SALES · RETURNS",
@@ -467,6 +469,17 @@ export default function TransactionPage({ kind, mode = "list" }: TransactionPage
       notify(error instanceof Error ? error.message : "Could not save this record.");
     }
   }
+  async function submitSalesInvoice(input: CreateBusinessTransactionInput) {
+    try {
+      const record = await createTransaction(kind, input);
+      setRecords((current) => [record, ...current]);
+      setCreateOpen(false);
+      notify(`${config.page} ${record.id} created successfully.`);
+      if (isCreatePage) router.push(TRANSACTION_LIST_ROUTES[kind]);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not save this record.");
+    }
+  }
 
   async function submitSalesOrder(input: CreateBusinessTransactionInput) {
     try {
@@ -481,14 +494,14 @@ export default function TransactionPage({ kind, mode = "list" }: TransactionPage
   }
 
   const total = records.reduce((sum, record) => sum + record.amount, 0);
-  const currentDate = new Date().toISOString().slice(0, 10);
+  const currentDate = '2026-12-14';
 
   return (
     <div className="app-shell">
       <Sidebar activePage={activePage} onNavigate={navigateTo} />
       <main className="main-content">
         <AppBar activePage={activePage} title={isCreatePage ? config.createLabel : undefined} />
-        <div className={`dashboard-content transaction-content ${isCreatePage ? "transaction-entry-content" : ""}`}>
+        <div className={`dashboard-content transaction-content ${isCreatePage ? "transaction-entry-content" : ""}${isCreatePage && kind === "invoice" ? " sales-invoice-entry-content" : ""}`}>
           {!isCreatePage && <section className="customer-welcome">
             <div>
               <div className="eyebrow"><span className="live-dot" /> {config.eyebrow}</div>
@@ -501,278 +514,294 @@ export default function TransactionPage({ kind, mode = "list" }: TransactionPage
           </section>}
 
           {!isCreatePage && <>
-          <section className="transaction-summary-grid" aria-label={`${config.title} summary`}>
-            <article className="customer-summary-card">
-              <span className="customer-summary-icon lavender-bg"><Icon name="receipt" size={18} /></span>
-              <span>Total records</span>
-              <strong>{records.length}</strong>
-            </article>
-            <article className="customer-summary-card">
-              <span className="customer-summary-icon mint-bg"><Icon name="check" size={18} /></span>
-              <span>{kind === "inventory-count" ? "Counts recorded" : kind === "deposit" ? "Deposited" : kind === "grpo" || kind === "goods-receipt" ? "Goods received" : kind === "goods-return" ? "Goods returned" : kind === "ap-invoice" ? "Paid invoices" : kind === "ap-credit-note" ? "Issued credits" : kind === "stock-transfer" ? "Transfers in transit" : kind === "damage-stock" ? "Pending damage records" : "Completed records"}</span>
-              <strong>{records.filter((record) => kind === "inventory-count" ? record.status === "Counted" : kind === "deposit" ? record.status === "Deposited" : kind === "ap-invoice" ? record.status === "Paid" : kind === "stock-transfer" ? record.status === "In Transit" : kind === "damage-stock" ? record.status === "Pending" || Boolean(record.damageStock?.rows.some((row) => row.status === "Pending")) : ["Paid", "Received", "Completed", "Refunded", "Returned", "Issued"].includes(record.status)).length}</strong>
-            </article>
-            <article className="customer-summary-card">
-              <span className="customer-summary-icon peach-bg"><Icon name="wallet" size={18} /></span>
-              <span>{kind === "inventory-count" ? "Total counted units" : kind === "deposit" ? "Total deposits" : kind === "grpo" || kind === "goods-return" || kind === "goods-receipt" ? "Total stock value" : kind === "ap-invoice" ? "Total invoice value" : kind === "ap-credit-note" ? "Total credit value" : kind === "stock-transfer" ? "Total units transferred" : kind === "damage-stock" ? "Total damaged units" : "Total transaction value"}</span>
-              <strong>{kind === "stock-transfer" || kind === "damage-stock" || kind === "inventory-count" ? total.toLocaleString("en-IN") : formatCurrency(total)}</strong>
-            </article>
-          </section>
+            <section className="transaction-summary-grid" aria-label={`${config.title} summary`}>
+              <article className="customer-summary-card">
+                <span className="customer-summary-icon lavender-bg"><Icon name="receipt" size={18} /></span>
+                <span>Total records</span>
+                <strong>{records.length}</strong>
+              </article>
+              <article className="customer-summary-card">
+                <span className="customer-summary-icon mint-bg"><Icon name="check" size={18} /></span>
+                <span>{kind === "inventory-count" ? "Counts recorded" : kind === "deposit" ? "Deposited" : kind === "grpo" || kind === "goods-receipt" ? "Goods received" : kind === "goods-return" ? "Goods returned" : kind === "ap-invoice" ? "Paid invoices" : kind === "ap-credit-note" ? "Issued credits" : kind === "stock-transfer" ? "Transfers in transit" : kind === "damage-stock" ? "Pending damage records" : "Completed records"}</span>
+                <strong>{records.filter((record) => kind === "inventory-count" ? record.status === "Counted" : kind === "deposit" ? record.status === "Deposited" : kind === "ap-invoice" ? record.status === "Paid" : kind === "stock-transfer" ? record.status === "In Transit" : kind === "damage-stock" ? record.status === "Pending" || Boolean(record.damageStock?.rows.some((row) => row.status === "Pending")) : ["Paid", "Received", "Completed", "Refunded", "Returned", "Issued"].includes(record.status)).length}</strong>
+              </article>
+              <article className="customer-summary-card">
+                <span className="customer-summary-icon peach-bg"><Icon name="wallet" size={18} /></span>
+                <span>{kind === "inventory-count" ? "Total counted units" : kind === "deposit" ? "Total deposits" : kind === "grpo" || kind === "goods-return" || kind === "goods-receipt" ? "Total stock value" : kind === "ap-invoice" ? "Total invoice value" : kind === "ap-credit-note" ? "Total credit value" : kind === "stock-transfer" ? "Total units transferred" : kind === "damage-stock" ? "Total damaged units" : "Total transaction value"}</span>
+                <strong>{kind === "stock-transfer" || kind === "damage-stock" || kind === "inventory-count" ? total.toLocaleString("en-IN") : formatCurrency(total)}</strong>
+              </article>
+            </section>
 
-          <section className="panel customer-list-panel">
-            <div className="customer-list-heading">
-              <div>
-                <div className="section-kicker">{config.eyebrow}</div>
-                <h2>All records <span className="orders-count">{filteredRecords.length}</span></h2>
+            <section className="panel customer-list-panel">
+              <div className="customer-list-heading">
+                <div>
+                  <div className="section-kicker">{config.eyebrow}</div>
+                  <h2>All records <span className="orders-count">{filteredRecords.length}</span></h2>
+                </div>
+                <SearchInput
+                  aria-label={`Search ${config.title}`}
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search number, name or reference..."
+                  className="customer-search"
+                />
               </div>
-              <SearchInput
-                aria-label={`Search ${config.title}`}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search number, name or reference..."
-                className="customer-search"
-              />
-            </div>
-            <div className="table-scroll">
-              <Table minWidth={760}>
-                <TableHead>
-                  <TableRow>
-                    <TableHeader>DOCUMENT</TableHeader>
-                    <TableHeader>{kind === "deposit" ? "LEDGER" : kind === "inventory-count" ? "GODOWN" : kind === "stock-transfer" || kind === "damage-stock" ? "TRANSFER" : kind === "grpo" || kind === "goods-return" || kind === "goods-receipt" || kind === "ap-invoice" || kind === "ap-credit-note" ? "SUPPLIER" : kind === "incoming-payment" ? "PARTNER" : "CUSTOMER"}</TableHeader>
-                    <TableHeader>DATE</TableHeader>
-                    <TableHeader>{kind === "deposit" || kind === "inventory-count" ? "DOCUMENT / MODE" : kind === "stock-transfer" || kind === "damage-stock" ? "WAREHOUSES" : "REFERENCE"}</TableHeader>
-                    <TableHeader>{kind === "stock-transfer" || kind === "damage-stock" || kind === "inventory-count" ? "QUANTITY" : "AMOUNT"}</TableHeader>
-                    <TableHeader>STATUS</TableHeader>
-                    <TableHeader aria-label="View details" />
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {filteredRecords.map((record) => (
-                    <TableRow key={record.id}>
-                      <TableCell><span className="order-id">{record.id}</span></TableCell>
-                      <TableCell>
-                        <div className="transaction-party-cell">
-                          <span className="customer-avatar mint">{getInitials(record.party)}</span>
-                          <span>
-                            <strong>{record.party}</strong>
-                            <small>{record.details}</small>
-                          </span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="date-cell">{record.date}</TableCell>
-                      <TableCell className="date-cell">{kind === "deposit" && record.deposit ? `${record.deposit.documentNumber} · ${record.deposit.paymentMode}` : kind === "inventory-count" && record.inventoryCount ? `${record.inventoryCount.documentNumber} · ${record.inventoryCount.countTime}` : kind === "stock-transfer" && record.stockTransfer ? `${record.stockTransfer.fromWarehouse} → ${record.stockTransfer.toWarehouse}` : kind === "damage-stock" && record.damageStock ? `${record.damageStock.fromWarehouse} → ${record.damageStock.toWarehouse}` : record.reference}</TableCell>
-                      <TableCell className="amount-cell">{kind === "stock-transfer" || kind === "damage-stock" || kind === "inventory-count" ? `${record.amount.toLocaleString("en-IN")} units` : formatCurrency(record.amount)}</TableCell>
-                      <TableCell><span className={`status-pill ${getStatusClass(record.status)}`}><i />{record.status}</span></TableCell>
-                      <TableCell>
-                        <Button
-                          variant="plain"
-                          className="icon-button row-more"
-                          aria-label={`View ${record.id}`}
-                          onClick={() => setSelected(record)}
-                        >
-                          <Icon name="arrow-right" size={16} />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  {filteredRecords.length === 0 && (
+              <div className="table-scroll">
+                <Table minWidth={760}>
+                  <TableHead>
                     <TableRow>
-                      <TableCell className="empty-state" colSpan={7}>
-                        {loading ? "Loading records..." : config.emptyHint}
-                      </TableCell>
+                      <TableHeader>DOCUMENT</TableHeader>
+                      <TableHeader>{kind === "deposit" ? "LEDGER" : kind === "inventory-count" ? "GODOWN" : kind === "stock-transfer" || kind === "damage-stock" ? "TRANSFER" : kind === "grpo" || kind === "goods-return" || kind === "goods-receipt" || kind === "ap-invoice" || kind === "ap-credit-note" ? "SUPPLIER" : kind === "incoming-payment" ? "PARTNER" : "CUSTOMER"}</TableHeader>
+                      <TableHeader>DATE</TableHeader>
+                      <TableHeader>{kind === "deposit" || kind === "inventory-count" ? "DOCUMENT / MODE" : kind === "stock-transfer" || kind === "damage-stock" ? "WAREHOUSES" : "REFERENCE"}</TableHeader>
+                      <TableHeader>{kind === "stock-transfer" || kind === "damage-stock" || kind === "inventory-count" ? "QUANTITY" : "AMOUNT"}</TableHeader>
+                      <TableHeader>STATUS</TableHeader>
+                      <TableHeader aria-label="View details" />
                     </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-            <div className="table-footer">
-              <span>Showing <strong>{filteredRecords.length ? 1 : 0}–{filteredRecords.length}</strong> of <strong>{filteredRecords.length}</strong> records</span>
-            </div>
-          </section>
+                  </TableHead>
+                  <TableBody>
+                    {filteredRecords.map((record) => (
+                      <TableRow key={record.id}>
+                        <TableCell><span className="order-id">{record.id}</span></TableCell>
+                        <TableCell>
+                          <div className="transaction-party-cell">
+                            <span className="customer-avatar mint">{getInitials(record.party)}</span>
+                            <span>
+                              <strong>{record.party}</strong>
+                              <small>{record.details}</small>
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="date-cell">{record.date}</TableCell>
+                        <TableCell className="date-cell">{kind === "deposit" && record.deposit ? `${record.deposit.documentNumber} · ${record.deposit.paymentMode}` : kind === "inventory-count" && record.inventoryCount ? `${record.inventoryCount.documentNumber} · ${record.inventoryCount.countTime}` : kind === "stock-transfer" && record.stockTransfer ? `${record.stockTransfer.fromWarehouse} → ${record.stockTransfer.toWarehouse}` : kind === "damage-stock" && record.damageStock ? `${record.damageStock.fromWarehouse} → ${record.damageStock.toWarehouse}` : record.reference}</TableCell>
+                        <TableCell className="amount-cell">{kind === "stock-transfer" || kind === "damage-stock" || kind === "inventory-count" ? `${record.amount.toLocaleString("en-IN")} units` : formatCurrency(record.amount)}</TableCell>
+                        <TableCell><span className={`status-pill ${getStatusClass(record.status)}`}><i />{record.status}</span></TableCell>
+                        <TableCell>
+                          <Button
+                            variant="plain"
+                            className="icon-button row-more"
+                            aria-label={`View ${record.id}`}
+                            onClick={() => setSelected(record)}
+                          >
+                            <Icon name="arrow-right" size={16} />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {filteredRecords.length === 0 && (
+                      <TableRow>
+                        <TableCell className="empty-state" colSpan={7}>
+                          {loading ? "Loading records..." : config.emptyHint}
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+              <div className="table-footer">
+                <span>Showing <strong>{filteredRecords.length ? 1 : 0}–{filteredRecords.length}</strong> of <strong>{filteredRecords.length}</strong> records</span>
+              </div>
+            </section>
           </>}
 
-      {(createOpen || isCreatePage) && (
-        <Modal
-          title={config.createLabel}
-          description={config.description}
-          icon={kind === "grpo" || kind === "goods-receipt" || kind === "stock-transfer" || kind === "inventory-count" ? "package" : kind === "sales-return" || kind === "goods-return" || kind === "damage-stock" ? "rotate" : kind === "incoming-payment" ? "wallet" : "receipt"}
-          className={`${kind === "invoice" || kind === "cash-bill" || kind === "incoming-payment" || kind === "ar-credit-note" || kind === "grpo" || kind === "goods-return" || kind === "goods-receipt" || kind === "ap-invoice" || kind === "ap-credit-note" || kind === "stock-transfer" || kind === "damage-stock" || kind === "deposit" || kind === "inventory-count" || kind === "sales-order" || kind === "sales-quotation" ? "sales-order-modal" : ""}${isCreatePage && kind === "invoice" ? " sales-invoice-page-modal" : ""}`}
-          backdropClassName={isCreatePage ? "transaction-entry-backdrop" : ""}
-          onClose={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
-        >
-          {kind === "ar-credit-note" ? (
-            <ARCreditNoteForm
+          {kind === "invoice" && isCreatePage && (
+            <SalesInvoicePage
+              userId={"1"}
               currentDate={currentDate}
-              invoices={invoiceRecords}
-              existingCreditNotes={records}
-              onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
-              onFindCreditNote={(creditNote) => {
-                setCreateOpen(false);
-                setSelected(creditNote);
-              }}
-              onSave={submitSalesOrder}
+              onCancel={() => router.push(TRANSACTION_LIST_ROUTES[kind])}
+              onSave={submitSalesInvoice}
             />
-          ) : kind === "incoming-payment" ? (
-            <IncomingPaymentForm
-              currentDate={currentDate}
-              invoices={invoiceRecords}
-              existingPayments={records}
-              onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
-              onFindPayment={(payment) => {
-                setCreateOpen(false);
-                setSelected(payment);
-              }}
-              onSave={submitSalesOrder}
-            />
-          ) : kind === "grpo" ? (
-            <GRPOForm
-              currentDate={currentDate}
-              existingGRPOs={records}
-              onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
-              onFindGRPO={(grpo) => {
-                setCreateOpen(false);
-                setSelected(grpo);
-              }}
-              onSave={submitSalesOrder}
-            />
-          ) : kind === "goods-return" ? (
-            <GoodsReturnForm
-              currentDate={currentDate}
-              existingReturns={records}
-              goodsReceipts={goodsReceiptRecords}
-              onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
-              onFindReturn={(record) => {
-                setCreateOpen(false);
-                setSelected(record);
-              }}
-              onSave={submitSalesOrder}
-            />
-          ) : kind === "ap-invoice" ? (
-            <APInvoiceForm
-              currentDate={currentDate}
-              existingInvoices={records}
-              goodsReceipts={goodsReceiptRecords}
-              onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
-              onFindInvoice={(invoice) => {
-                setCreateOpen(false);
-                setSelected(invoice);
-              }}
-              onSave={submitSalesOrder}
-            />
-          ) : kind === "ap-credit-note" ? (
-            <APCreditNoteForm
-              currentDate={currentDate}
-              existingCreditNotes={records}
-              goodsReturns={goodsReturnRecords}
-              onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
-              onFindCreditNote={(creditNote) => {
-                setCreateOpen(false);
-                setSelected(creditNote);
-              }}
-              onSave={submitSalesOrder}
-            />
-          ) : kind === "stock-transfer" ? (
-            <StockTransferForm
-              currentDate={currentDate}
-              existingTransfers={records}
-              onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
-              onFindTransfer={(record) => {
-                setCreateOpen(false);
-                setSelected(record);
-              }}
-              onSave={submitSalesOrder}
-            />
-          ) : kind === "goods-receipt" ? (
-            <GoodsReceiptForm
-              currentDate={currentDate}
-              existingReceipts={records}
-              onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
-              onFindReceipt={(record) => {
-                setCreateOpen(false);
-                setSelected(record);
-              }}
-              onSave={submitSalesOrder}
-            />
-          ) : kind === "damage-stock" ? (
-            <DamageStockForm
-              currentDate={currentDate}
-              existingDamageStocks={records}
-              onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
-              onFindDamageStock={(record) => {
-                setCreateOpen(false);
-                setSelected(record);
-              }}
-              onSave={submitSalesOrder}
-            />
-          ) : kind === "deposit" ? (
-            <DepositForm
-              currentDate={currentDate}
-              existingDeposits={records}
-              onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
-              onFindDeposit={(record) => {
-                setCreateOpen(false);
-                setSelected(record);
-              }}
-              onSave={submitSalesOrder}
-            />
-          ) : kind === "cash-bill" ? (
-            <CashBillForm
-              currentDate={currentDate}
-              existingBills={records}
-              onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
-              onFindBill={(bill) => {
-                setCreateOpen(false);
-                setSelected(bill);
-              }}
-              onSave={submitSalesOrder}
-            />
-          ) : kind === "invoice" || kind === "sales-order" || kind === "sales-quotation" ? (
-            <SalesOrderForm
-              kind={kind}
-              currentDate={currentDate}
-              existingOrders={records}
-              onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
-              onFindOrder={(order) => {
-                setCreateOpen(false);
-                setSelected(order);
-              }}
-              onSave={submitSalesOrder}
-            />
-          ) : (
-          <form className="customer-form" onSubmit={submitTransaction}>
-            <label className="form-field">
-              <span>{config.partyLabel}</span>
-              <Input name="party" placeholder={config.partyPlaceholder} minLength={2} maxLength={100} required />
-            </label>
-            <div className="transaction-form-row">
-              <label className="form-field">
-                <span>{kind === "grpo" ? "Receipt value" : "Total amount"}</span>
-                <span className="input-with-prefix">
-                  <span>₹</span>
-                  <Input name="amount" type="number" min="1" step="0.01" placeholder="0.00" required />
-                </span>
-              </label>
-              <label className="form-field">
-                <span>{config.dateLabel}</span>
-                <Input name="date" type="date" defaultValue={currentDate} required />
-              </label>
-            </div>
-            <label className="form-field">
-              <span>{config.referenceLabel}</span>
-              <Input name="reference" placeholder={config.referencePlaceholder} maxLength={100} />
-            </label>
-            <label className="form-field">
-              <span>{config.detailsLabel}</span>
-              <Input name="details" placeholder={config.detailsPlaceholder} maxLength={180} />
-            </label>
-            <div className="modal-actions">
-              <Button type="button" variant="secondary" onClick={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}>Cancel</Button>
-              <Button type="submit"><Icon name="check" size={16} /> Save record</Button>
-            </div>
-          </form>
           )}
-        </Modal>
-      )}
+
+          {(createOpen || (isCreatePage && kind !== "invoice")) && (
+            <Modal
+              title={config.createLabel}
+              description={config.description}
+              icon={kind === "grpo" || kind === "goods-receipt" || kind === "stock-transfer" || kind === "inventory-count" ? "package" : kind === "sales-return" || kind === "goods-return" || kind === "damage-stock" ? "rotate" : kind === "incoming-payment" ? "wallet" : "receipt"}
+              className={`${kind === "invoice" || kind === "cash-bill" || kind === "incoming-payment" || kind === "ar-credit-note" || kind === "grpo" || kind === "goods-return" || kind === "goods-receipt" || kind === "ap-invoice" || kind === "ap-credit-note" || kind === "stock-transfer" || kind === "damage-stock" || kind === "deposit" || kind === "inventory-count" || kind === "sales-order" || kind === "sales-quotation" ? "sales-order-modal" : ""}${isCreatePage && kind === "invoice" ? " sales-invoice-page-modal" : ""}`}
+              backdropClassName={isCreatePage ? "transaction-entry-backdrop" : ""}
+              onClose={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
+            >
+              {kind === "ar-credit-note" ? (
+                <ARCreditNoteForm
+                  currentDate={currentDate}
+                  invoices={invoiceRecords}
+                  existingCreditNotes={records}
+                  onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
+                  onFindCreditNote={(creditNote) => {
+                    setCreateOpen(false);
+                    setSelected(creditNote);
+                  }}
+                  onSave={submitSalesOrder}
+                />
+              ) : kind === "incoming-payment" ? (
+                <IncomingPaymentForm
+                  currentDate={currentDate}
+                  invoices={invoiceRecords}
+                  existingPayments={records}
+                  onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
+                  onFindPayment={(payment) => {
+                    setCreateOpen(false);
+                    setSelected(payment);
+                  }}
+                  onSave={submitSalesOrder}
+                />
+              ) : kind === "grpo" ? (
+                <GRPOForm
+                  currentDate={currentDate}
+                  existingGRPOs={records}
+                  onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
+                  onFindGRPO={(grpo) => {
+                    setCreateOpen(false);
+                    setSelected(grpo);
+                  }}
+                  onSave={submitSalesOrder}
+                />
+              ) : kind === "goods-return" ? (
+                <GoodsReturnForm
+                  currentDate={currentDate}
+                  existingReturns={records}
+                  goodsReceipts={goodsReceiptRecords}
+                  onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
+                  onFindReturn={(record) => {
+                    setCreateOpen(false);
+                    setSelected(record);
+                  }}
+                  onSave={submitSalesOrder}
+                />
+              ) : kind === "ap-invoice" ? (
+                <APInvoiceForm
+                  currentDate={currentDate}
+                  existingInvoices={records}
+                  goodsReceipts={goodsReceiptRecords}
+                  onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
+                  onFindInvoice={(invoice) => {
+                    setCreateOpen(false);
+                    setSelected(invoice);
+                  }}
+                  onSave={submitSalesOrder}
+                />
+              ) : kind === "ap-credit-note" ? (
+                <APCreditNoteForm
+                  currentDate={currentDate}
+                  existingCreditNotes={records}
+                  goodsReturns={goodsReturnRecords}
+                  onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
+                  onFindCreditNote={(creditNote) => {
+                    setCreateOpen(false);
+                    setSelected(creditNote);
+                  }}
+                  onSave={submitSalesOrder}
+                />
+              ) : kind === "stock-transfer" ? (
+                <StockTransferForm
+                  currentDate={currentDate}
+                  existingTransfers={records}
+                  onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
+                  onFindTransfer={(record) => {
+                    setCreateOpen(false);
+                    setSelected(record);
+                  }}
+                  onSave={submitSalesOrder}
+                />
+              ) : kind === "goods-receipt" ? (
+                <GoodsReceiptForm
+                  currentDate={currentDate}
+                  existingReceipts={records}
+                  onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
+                  onFindReceipt={(record) => {
+                    setCreateOpen(false);
+                    setSelected(record);
+                  }}
+                  onSave={submitSalesOrder}
+                />
+              ) : kind === "damage-stock" ? (
+                <DamageStockForm
+                  currentDate={currentDate}
+                  existingDamageStocks={records}
+                  onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
+                  onFindDamageStock={(record) => {
+                    setCreateOpen(false);
+                    setSelected(record);
+                  }}
+                  onSave={submitSalesOrder}
+                />
+              ) : kind === "deposit" ? (
+                <DepositForm
+                  currentDate={currentDate}
+                  existingDeposits={records}
+                  onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
+                  onFindDeposit={(record) => {
+                    setCreateOpen(false);
+                    setSelected(record);
+                  }}
+                  onSave={submitSalesOrder}
+                />
+              ) : kind === "cash-bill" ? (
+                <CashBillForm
+                  currentDate={currentDate}
+                  existingBills={records}
+                  onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
+                  onFindBill={(bill) => {
+                    setCreateOpen(false);
+                    setSelected(bill);
+                  }}
+                  onSave={submitSalesOrder}
+                />
+              ) : kind === "sales-order" || kind === "sales-quotation" ? (
+                <SalesOrderForm
+                  kind={kind}
+                  currentDate={currentDate}
+                  existingOrders={records}
+                  onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
+                  onFindOrder={(order) => {
+                    setCreateOpen(false);
+                    setSelected(order);
+                  }}
+                  onSave={submitSalesOrder}
+                />
+              ) : kind === "invoice" ? (
+                <SalesInvoicePage
+                  userId={"1"}
+                  currentDate={currentDate}
+                  onCancel={() => setCreateOpen(false)}
+                  onSave={submitSalesInvoice}
+                />
+              ) : (
+                <form className="customer-form" onSubmit={submitTransaction}>
+                  <label className="form-field">
+                    <span>{config.partyLabel}</span>
+                    <Input name="party" placeholder={config.partyPlaceholder} minLength={2} maxLength={100} required />
+                  </label>
+                  <div className="transaction-form-row">
+                    <label className="form-field">
+                      <span>{kind === "grpo" ? "Receipt value" : "Total amount"}</span>
+                      <span className="input-with-prefix">
+                        <span>₹</span>
+                        <Input name="amount" type="number" min="1" step="0.01" placeholder="0.00" required />
+                      </span>
+                    </label>
+                    <label className="form-field">
+                      <span>{config.dateLabel}</span>
+                      <Input name="date" type="date" defaultValue={currentDate} required />
+                    </label>
+                  </div>
+                  <label className="form-field">
+                    <span>{config.referenceLabel}</span>
+                    <Input name="reference" placeholder={config.referencePlaceholder} maxLength={100} />
+                  </label>
+                  <label className="form-field">
+                    <span>{config.detailsLabel}</span>
+                    <Input name="details" placeholder={config.detailsPlaceholder} maxLength={180} />
+                  </label>
+                  <div className="modal-actions">
+                    <Button type="button" variant="secondary" onClick={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}>Cancel</Button>
+                    <Button type="submit"><Icon name="check" size={16} /> Save record</Button>
+                  </div>
+                </form>
+              )}
+            </Modal>
+          )}
         </div>
       </main>
 
@@ -1031,7 +1060,7 @@ export default function TransactionPage({ kind, mode = "list" }: TransactionPage
                   selected.amount -
                   (selected.salesInvoice?.appliedAmount ?? 0) -
                   selected.salesOrder.payments.reduce((sum, payment) => sum + payment.amount, 0) -
-                    selected.salesOrder.financeDownPayment,
+                  selected.salesOrder.financeDownPayment,
                 ))} />
                 {selected.salesOrder.remarks && <DetailRow label="Remarks" value={selected.salesOrder.remarks} />}
                 <div className="sales-order-detail-items">

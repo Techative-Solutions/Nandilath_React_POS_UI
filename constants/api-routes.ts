@@ -1,25 +1,33 @@
+const apiBaseUrl = "https://localhost:7130";
 export const API_ROUTES = {
-  apiBaseUrl: "https://endeared-dugout-hydrant.ngrok-free.dev",
+  apiBaseUrl: "https://localhost:7130",
   auth: {
-    login: "/api/auth/login",
+    login: `${apiBaseUrl}/api/login`,
     logout: "/api/auth/logout",
     session: "/api/auth/session",
   },
+  SalesInvoice:{
+    GetInvoiceList: `${apiBaseUrl}/api/SalesInvoice/GetInvoiceList`
+  },
   customers: "/api/customers/codes",
   customerDetails: "/api/Customers/custCode",
-  getSalesEmployee: "/api/Common/salesEmp",
+  getSalesEmployee: `${apiBaseUrl}/api/Common/salesEmp`,
 
   // Item search API
-  searchItems: "/api/SalesOrder/ItemSearch",
-  getItemDetails: "/api/Common/select",
+  searchItems: `${apiBaseUrl}/api/SalesOrder/ItemSearch`,
+  getItemDetails: `${apiBaseUrl}/api/SalesOrder/GetItemDetails`,
 
-  getGSTType: "/api/Common/GSTType",
-  getPlaceOfSupply: "/api/Common/PlaceOfSupply",
-  getDeliveryWarehouses: "/api/Common/delivery",
-  getTypeOfCredit: "/api/Common/FillTypeOfCredit",
-  getShippingTypes: "/api/Common/FillShipingType",
-  getApproval: "/api/Common/FillApproval",
-  
+  getGSTType: `${apiBaseUrl}/api/Common/GSTType`,
+  getPlaceOfSupply: `${apiBaseUrl}/api/Common/PlaceOfSupply`,
+  getDeliveryWarehouses: `${apiBaseUrl}/api/Common/delivery`,
+  getTypeOfCredit: `${apiBaseUrl}/api/Common/FillTypeOfCredit`,
+  getShippingTypes: `${apiBaseUrl}/api/Common/FillShipingType`,
+  getApproval: `${apiBaseUrl}/api/Common/FillApproval`,
+  getTaxCode: `${apiBaseUrl}/api/Common/GetTaxCode`,
+  getFinanceList: `${apiBaseUrl}/api/Common/GetFinanceType`,
+  getInsType: `${apiBaseUrl}/api/Common/InsType`,
+  getCreditType: `${apiBaseUrl}/api/Common/GetCreditType`,
+  getApprovalList: `${apiBaseUrl}/api/Common/FillApproval`,
   orders: "/api/orders",
   transactions: "/api/transactions",
   getSOTypes: "/api/Report/",

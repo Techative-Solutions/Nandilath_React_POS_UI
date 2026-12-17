@@ -49,7 +49,7 @@ export type TransactionKind =
   | "damage-stock"
   | "deposit"
   | "inventory-count"
-  | "sales-return";
+  | "sales-return" | "grpo";
 
 export type SalesOrderItem = {
   code: string;

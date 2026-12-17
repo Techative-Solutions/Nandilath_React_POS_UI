@@ -23,6 +23,7 @@ export default function LoginForm() {
     setSubmitting(true);
 
     try {
+      debugger;
       await login({ userName, password });
       try {
         window.sessionStorage.setItem(
