@@ -22,7 +22,15 @@ const themeOptions: { id: AppTheme; label: string; description: string }[] = [
   { id: "slate", label: "Slate", description: "Modern neutral accents" },
 ];
 
-export function AppBar({ activePage, title }: { activePage: string; title?: string }) {
+export function AppBar({
+  activePage,
+  title,
+  hideBreadcrumbPrefix = false,
+}: {
+  activePage: string;
+  title?: string;
+  hideBreadcrumbPrefix?: boolean;
+}) {
   const router = useRouter();
   const { notify } = useToast();
   const { theme, setTheme } = useTheme();
@@ -47,11 +55,18 @@ export function AppBar({ activePage, title }: { activePage: string; title?: stri
   return (
     <>
       <header className="topbar">
-        <div className="breadcrumb">
-          <span>Workspace</span>
-          <span className="breadcrumb-slash">/</span>
-          <strong>{title ?? activePage}</strong>
-        </div>
+        {hideBreadcrumbPrefix ? (
+          <div className="topbar-screen-title">
+            <span className="topbar-screen-dot" aria-hidden="true" />
+            <h1>{title ?? activePage}</h1>
+          </div>
+        ) : (
+          <div className="breadcrumb">
+            <span>Workspace</span>
+            <span className="breadcrumb-slash">/</span>
+            <strong>{title ?? activePage}</strong>
+          </div>
+        )}
         <div className="topbar-actions">
           <Button
             variant="secondary"

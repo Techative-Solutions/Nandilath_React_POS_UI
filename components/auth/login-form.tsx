@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { APP_ROUTES } from "@/constants/app-routes";
 import { PENDING_TOAST_STORAGE_KEY, useToast } from "@/hooks/use-toast";
-import { login } from "@/services/api";
+import { login, saveAuthCredentials } from "@/services/api";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 
@@ -24,6 +24,7 @@ export default function LoginForm() {
 
     try {
       await login({ userName, password });
+      saveAuthCredentials({ userName, password });
       try {
         window.sessionStorage.setItem(
           PENDING_TOAST_STORAGE_KEY,

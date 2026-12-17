@@ -22,6 +22,45 @@ import type {
   TransactionKind,
 } from "@/types/pos";
 import { API_ROUTES } from "@/constants/api-routes";
+import axios from "axios";
+
+export interface SalesInvoiceCustomerCode {
+  custId: string;
+}
+export interface ItemSearchRequest {
+  SearchText: string;
+  SearchType: string;
+  Operation: string;
+  RegMode: string;
+  BranchCode: string;
+  OfferApplicable: boolean;
+  HasBaseKey: boolean;
+  ARInvId: string;
+}
+export interface SalesInvoiceCustomerDetails {
+  CardCode: string;
+  CardName: string;
+  County?: string | null;
+  Street?: string | null;
+  Block?: string | null;
+  ZipCode?: string | null;
+  PANNo?: string | null;
+  GSTinNo?: string | null;
+  GSTType?: string | null;
+  PlaceSupply?: string | null;
+  City?: string | null;
+  State?: string | null;
+  Country?: string | null;
+  Balance?: number | null;
+}
+
+interface CustomerCodesResponse extends Array<SalesInvoiceCustomerCode> {}
+
+interface CustomerDetailsResponse {
+  success: boolean;
+  message?: string;
+  data?: SalesInvoiceCustomerDetails;
+}
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
@@ -31,20 +70,72 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   });
-  const result: unknown = await response.json();
+
+  const contentType = response.headers.get("content-type") ?? "";
+  const result: unknown = contentType.includes("application/json")
+    ? await response.json()
+    : await response.text();
 
   if (!response.ok) {
     const message =
       typeof result === "object" &&
       result !== null &&
-      "error" in result &&
-      typeof result.error === "string"
-        ? result.error
-        : "The request could not be completed.";
+      "message" in result &&
+      typeof result.message === "string"
+        ? result.message
+        : typeof result === "object" &&
+          result !== null &&
+          "error" in result &&
+          typeof result.error === "string"
+          ? result.error
+          : typeof result === "string" && result
+            ? result
+            : "The request could not be completed.";
     throw new Error(message);
   }
 
   return result as T;
+}
+
+function apiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) {
+    return path;
+  }
+  return `${API_ROUTES.apiBaseUrl.replace(/\/$/, "")}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+export function getCustomerCodes(
+  customerCode: string,
+  docMod = API_ROUTES.documentModules.salesInvoice,
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams({
+    customerCode,
+    docMod,
+    userDefaults: API_ROUTES.userDefaults,
+  });
+
+  return request<CustomerCodesResponse>(
+    `${apiUrl(API_ROUTES.customers)}?${params.toString()}`,
+    { signal },
+  );
+}
+
+export async function getCustomerDetails(
+  custCode: string,
+  signal?: AbortSignal,
+): Promise<SalesInvoiceCustomerDetails> {
+  const params = new URLSearchParams({ custCode });
+  const response = await request<CustomerDetailsResponse>(
+    `${apiUrl(API_ROUTES.customerDetails)}?${params.toString()}`,
+    { signal },
+  );
+
+  if (!response.success || !response.data) {
+    throw new Error(response.message || "Customer details were not returned.");
+  }
+
+  return response.data;
 }
 
 export function getOrders() {
@@ -74,7 +165,23 @@ export function getTransactions(kind: TransactionKind) {
     `${API_ROUTES.transactions}?kind=${encodeURIComponent(kind)}`,
   );
 }
+export interface GSTTypeOption {
+  Code: string;
+  Name: string;
+}
 
+export interface PlaceOfSupplyOption {
+  Code: string;
+  Name: string;
+}
+export interface TaxCodeOption{
+  Code: string;
+  Name: string;
+}
+export interface FinanceTypeOption{
+  Code: string;
+  Name: string;
+}
 export function createTransaction(
   kind: TransactionKind,
   input: CreateBusinessTransactionInput & {
@@ -103,6 +210,54 @@ export function createTransaction(
   );
 }
 
+const AUTH_CREDENTIALS_STORAGE_KEY = "gmart_auth_credentials";
+
+export type StoredAuthCredentials = {
+  userName: string;
+  password: string;
+};
+
+export function saveAuthCredentials(credentials: StoredAuthCredentials) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      AUTH_CREDENTIALS_STORAGE_KEY,
+      JSON.stringify({
+        userName: credentials.userName.trim(),
+        password: credentials.password,
+      }),
+    );
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export function getAuthCredentials(): StoredAuthCredentials {
+  if (typeof window === "undefined") {
+    return { userName: "", password: "" };
+  }
+  try {
+    const raw = window.localStorage.getItem(AUTH_CREDENTIALS_STORAGE_KEY);
+    if (!raw) return { userName: "", password: "" };
+    const parsed = JSON.parse(raw) as Partial<StoredAuthCredentials>;
+    return {
+      userName: typeof parsed.userName === "string" ? parsed.userName : "",
+      password: typeof parsed.password === "string" ? parsed.password : "",
+    };
+  } catch {
+    return { userName: "", password: "" };
+  }
+}
+
+export function clearAuthCredentials() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(AUTH_CREDENTIALS_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 export function login(input: { userName: string; password: string }) {
   return request<{ success: true; userName: string }>(API_ROUTES.auth.login, {
     method: "POST",
@@ -115,7 +270,30 @@ export function getCurrentUser() {
 }
 
 export function logout() {
+  clearAuthCredentials();
   return request<{ success: true }>(API_ROUTES.auth.logout, {
     method: "POST",
   });
+}
+
+export function getGSTTypeList(userId: string) {
+  return request<GSTTypeOption[]>(
+    `${apiUrl(`${API_ROUTES.getGSTType}/${encodeURIComponent(userId)}`)}`
+  );
+}
+
+export function getPlaceOfSupplyList(userId: string) {
+  return request<PlaceOfSupplyOption[]>(
+    `${apiUrl(`${API_ROUTES.getPlaceOfSupply}/${encodeURIComponent(userId)}`)}`
+  );
+}
+
+export const searchItems = async (request: ItemSearchRequest) => {
+  return axios.post(`${API_ROUTES.searchItems}`, request);
+};
+
+export function getTaxCodes(userId: string){
+  return request<TaxCodeOption[]>(
+    `${apiUrl(`${API_ROUTES.getTaxCode}/${encodeURIComponent(userId)}`)}`
+  )
 }

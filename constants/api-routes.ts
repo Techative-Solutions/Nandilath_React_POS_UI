@@ -1,25 +1,52 @@
+const apiBaseUrl = "https://localhost:7130";
+
 export const API_ROUTES = {
-  apiBaseUrl: "https://endeared-dugout-hydrant.ngrok-free.dev",
+  apiBaseUrl,
   auth: {
-    login: "/api/auth/login",
+    login: `${apiBaseUrl}/api/login`,
     logout: "/api/auth/logout",
     session: "/api/auth/session",
   },
+  StockTransfer: {
+    whs: `${apiBaseUrl}/api/StockTransfer/FillStockWarehouse`,
+    dsResponse: `${apiBaseUrl}/api/StockTransfer/DSStockTransferResponse`,
+    findPopup: `${apiBaseUrl}/api/StockTransfer/FindPoup`,
+    findResponse: `${apiBaseUrl}/api/StockTransfer/FindStockTransferResponse`,
+    batchDetails: `${apiBaseUrl}/api/StockTransfer/GetStockTransferBatchDetails`,
+    save: `${apiBaseUrl}/api/StockTransfer/SaveStockTransfer`,
+  },
+  DamageStockTransfer: {
+    Fromwhs: `${apiBaseUrl}/api/DamageStock/FromWarehouse`,
+    Tomwhs: `${apiBaseUrl}/api/DamageStock/ToWarehouse`,
+    findPopup: `${apiBaseUrl}/api/DamageStock/FindPoup`,
+    findResponse: `${apiBaseUrl}/api/DamageStock/FindStockTransferResponse`,
+    batchDetails: `${apiBaseUrl}/api/DamageStock/GetStockTransferSerialDetails`,
+    save: `${apiBaseUrl}/api/DamageStock/SaveStockTransfer`,
+    brand: `${apiBaseUrl}/api/DamageStock/FillDStockBrand`,
+  },
+  SalesInvoice: {
+    GetInvoiceList: `${apiBaseUrl}/api/SalesInvoice/GetInvoiceList`,
+    GetItemDetails: `${apiBaseUrl}/api/SalesOrder/GetItemDetails`,
+  },
   customers: "/api/customers/codes",
   customerDetails: "/api/Customers/custCode",
-  getSalesEmployee: "/api/Common/salesEmp",
+  getSalesEmployee: `${apiBaseUrl}/api/Common/salesEmp`,
 
-  // Item search API
-  searchItems: "/api/SalesOrder/ItemSearch",
+  // Item search & details API
+  searchItems: `${apiBaseUrl}/api/SalesOrder/ItemSearch`,
   getItemDetails: "/api/Common/select",
 
-  getGSTType: "/api/Common/GSTType",
-  getPlaceOfSupply: "/api/Common/PlaceOfSupply",
-  getDeliveryWarehouses: "/api/Common/delivery",
-  getTypeOfCredit: "/api/Common/FillTypeOfCredit",
-  getShippingTypes: "/api/Common/FillShipingType",
-  getApproval: "/api/Common/FillApproval",
-  
+  getGSTType: `${apiBaseUrl}/api/Common/GSTType`,
+  getPlaceOfSupply: `${apiBaseUrl}/api/Common/PlaceOfSupply`,
+  getDeliveryWarehouses: `${apiBaseUrl}/api/Common/delivery`,
+  getTypeOfCredit: `${apiBaseUrl}/api/Common/FillTypeOfCredit`,
+  getShippingTypes: `${apiBaseUrl}/api/Common/FillShipingType`,
+  getApproval: `${apiBaseUrl}/api/Common/FillApproval`,
+  getTaxCode: `${apiBaseUrl}/api/Common/GetTaxCode`,
+  getFinanceList: `${apiBaseUrl}/api/Common/GetFinanceType`,
+  getInsType: `${apiBaseUrl}/api/Common/InsType`,
+  getCreditType: `${apiBaseUrl}/api/Common/GetCreditType`,
+  getApprovalList: `${apiBaseUrl}/api/Common/FillApproval`,
   orders: "/api/orders",
   transactions: "/api/transactions",
   getSOTypes: "/api/Report/",

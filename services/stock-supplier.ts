@@ -3,6 +3,14 @@ export type StockSupplier = {
     supplierCode: string;
     supplierName: string;
 };
+export type GetSeriesResponse = {
+    baseEntry: string;
+    branchCode: string;
+    data: GetSeriestype[];
+    message: string;
+    mode: string;
+    status: boolean;
+};
 
 export async function searchStockSupplierByName(
     cardCode: string,
@@ -34,111 +42,111 @@ export async function searchStockSupplierByName(
 
 
 export type StockItem = {
-  code: string;
-  desc: string;
+    code: string;
+    desc: string;
 };
 
 export async function searchItem(
-  searchText: string,
-  searchType: string,
-  fromWhs: string
+    searchText: string,
+    searchType: string,
+    fromWhs: string
 ): Promise<StockItem[]> {
-  const requestBody = {
-    searchText: searchText,
-    searchType: searchType,
-    fromWhs: fromWhs,
-  };
+    const requestBody = {
+        searchText: searchText,
+        searchType: searchType,
+        fromWhs: fromWhs,
+    };
 
-  const url =
-    `${API_ROUTES.apiBaseUrl}/api/StockTransfer/SearchStockItems`;
+    const url =
+        `${API_ROUTES.apiBaseUrl}/api/StockTransfer/SearchStockItems`;
 
-  console.log("Item Search API URL:", url);
-  console.log("Item Search Request:", requestBody);
+    console.log("Item Search API URL:", url);
+    console.log("Item Search Request:", requestBody);
 
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      "ngrok-skip-browser-warning": "true",
-    },
-    body: JSON.stringify(requestBody),
-  });
+    const response = await fetch(url, {
+        method: "POST",
+        headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            "ngrok-skip-browser-warning": "true",
+        },
+        body: JSON.stringify(requestBody),
+    });
 
-  console.log("Item Search Status:", response.status);
+    console.log("Item Search Status:", response.status);
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    console.error("Item Search API Error:", errorText);
+    if (!response.ok) {
+        const errorText = await response.text();
+        console.error("Item Search API Error:", errorText);
 
-    throw new Error(
-      `Failed to search items. Status: ${response.status}`
-    );
-  }
+        throw new Error(
+            `Failed to search items. Status: ${response.status}`
+        );
+    }
 
-  const result: StockItem[] = await response.json();
+    const result: StockItem[] = await response.json();
 
-  console.log("Item Search Response:", result);
+    console.log("Item Search Response:", result);
 
-  return result;
+    return result;
 }
 
 export type ItemDetails = {
-  Product: string;
-  Description: string;
-  InStock: number;
-  Quantity: number;
-  BaseKey: string;
-  BaseLine: string;
+    Product: string;
+    Description: string;
+    InStock: number;
+    Quantity: number;
+    BaseKey: string;
+    BaseLine: string;
 };
 
 export async function fillItemDetails(
-  searchText: string,
-  searchType: string,
-  fromWhs: string,
-  toWhs: string,
-  userId: string
+    searchText: string,
+    searchType: string,
+    fromWhs: string,
+    toWhs: string,
+    userId: string
 ): Promise<ItemDetails[]> {
-  const url =
-    `${API_ROUTES.apiBaseUrl}/api/StockTransfer/GetStockItemDetails`;
+    const url =
+        `${API_ROUTES.apiBaseUrl}/api/StockTransfer/GetStockItemDetails`;
 
-  const requestBody = {
-    searchText,
-    searchType,
-    fromWhs,
-    toWhs,
-    userId,
-  };
+    const requestBody = {
+        searchText,
+        searchType,
+        fromWhs,
+        toWhs,
+        userId,
+    };
 
-  console.log("Item Details API URL:", url);
-  console.log("Item Details Request:", requestBody);
+    console.log("Item Details API URL:", url);
+    console.log("Item Details Request:", requestBody);
 
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      "ngrok-skip-browser-warning": "true",
-    },
-    body: JSON.stringify(requestBody),
-  });
+    const response = await fetch(url, {
+        method: "POST",
+        headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            "ngrok-skip-browser-warning": "true",
+        },
+        body: JSON.stringify(requestBody),
+    });
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    console.error("Item Details API Error:", errorText);
+    if (!response.ok) {
+        const errorText = await response.text();
+        console.error("Item Details API Error:", errorText);
 
-    throw new Error("Failed to load item details.");
-  }
+        throw new Error("Failed to load item details.");
+    }
 
-  const result = await response.json();
+    const result = await response.json();
 
-  console.log("Item Details Response:", result);
+    console.log("Item Details Response:", result);
 
-  if (!result.status) {
-    throw new Error(result.message || "Failed to load item details.");
-  }
+    if (!result.status) {
+        throw new Error(result.message || "Failed to load item details.");
+    }
 
-  return result.data ?? [];
+    return result.data ?? [];
 }
 export type ModeOfTransport = {
     mode: string;
@@ -155,7 +163,7 @@ export async function fillStockWarehouse(
     const params = new URLSearchParams({
         userId,
     });
-debugger;
+    debugger;
     const response = await fetch(
         `${API_ROUTES.apiBaseUrl}/api/StockTransfer/FillStockWarehouse?${params}`,
         {
@@ -175,10 +183,148 @@ debugger;
     return response.json();
 }
 
+
+
+export type StockTransferGridItem = {
+    LineId: number;
+    BaseEntry: number | null;
+    ItemCode: string;
+    Quantity: number;
+    WhsCode: string;
+    BaseLine: number | null;
+};
+export type GetSeriestype = {
+    RowNo: number;
+    LineNo: string;
+    ItemCode: string;
+    ItemName: string;
+    WhsCode: string;
+    Quantity: string;
+    TotalQuantity: string;
+    ManageMethod: number;
+    BaseLineNo: string;
+    DSDocEntry: string;
+    BinEntry?: string;
+};
+
+
+export async function GetSeries(
+    DocNum: string,
+    SupplierCode: string,
+    ToWhs: string,
+    FromWhs: string,
+    UserId: string,
+    BaseEntry: string,
+    Grid: StockTransferGridItem[],
+    endpointUrl: string = `${API_ROUTES.apiBaseUrl}/api/StockTransfer/GetStockTransferSerialDetails`
+): Promise<GetSeriesResponse> {
+
+    const requestData = {
+        DocNum,
+        SupplierCode,
+        ToWhs,
+        FromWhs,
+        UserId,
+        BaseEntry,
+        Grid
+    };
+
+
+
+    debugger;
+    console.log("GetSeries Request:", requestData);
+
+    const response = await fetch(
+        endpointUrl,
+        {
+            method: "POST",
+            headers: {
+                Accept: "application/json",
+                "Content-Type": "application/json",
+                "ngrok-skip-browser-warning": "true",
+            },
+            body: JSON.stringify(requestData)
+        }
+    );
+
+    if (!response.ok) {
+        const errorText = await response.text();
+        console.error("API Error:", errorText);
+        throw new Error(errorText || "Failed to load serial details.");
+    }
+
+    return await response.json();
+}
+export type GetSeriestype1 = {
+  Select: string;
+  SysNumber: number | string;
+  DistNumber: string;
+  BinEntry: number | string;
+  Quantity: number | string;
+  ItemCode: string;
+  WhsCode: string;
+  LineNo: number;
+  ManageBy: string;
+  InDate: string;
+};
+
+export type GetSeriesResponse1 = {
+    status: boolean;
+    message: string;
+    data: GetSeriestype1[];
+};
+export async function GetSeries1(
+    itemCode: string,
+    lineNo: string,
+    whsCode: string,
+    binEntry: string,
+    baseLineNo: string,
+    dsDocEntry: string,
+    sDocType: string
+): Promise<GetSeriesResponse1> {
+
+    const url =
+        `${API_ROUTES.apiBaseUrl}/api/StockTransfer/GetStockTransferSerialDetails1`;
+
+    const requestBody = {
+        ItemCode: itemCode,
+        LineNo: lineNo,
+        WhsCode: whsCode,
+        BinEntry: binEntry,
+        BaseLineNo: baseLineNo,
+        DSDocEntry: dsDocEntry,
+        SDocType: sDocType
+    };
+
+    console.log("Serial Details URL:", url);
+    console.log("Serial Details Request:", requestBody);
+
+    const response = await fetch(url, {
+        method: "POST",
+        headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            "ngrok-skip-browser-warning": "true"
+        },
+        body: JSON.stringify(requestBody)
+    });
+
+    if (!response.ok) {
+        const errorText = await response.text();
+        console.error("Serial Details Error:", errorText);
+        throw new Error(errorText || "Failed to load serial details.");
+    }
+
+    const result: GetSeriesResponse1 = await response.json();
+
+    console.log("Serial Details Response:", result);
+
+    return result;
+}
 export async function fillModeOfTransport(
 ): Promise<ModeOfTransport[]> {
-    
-debugger;
+
+    debugger;
     const response = await fetch(
         `${API_ROUTES.apiBaseUrl}/api/StockTransfer/FillModeOfTransp`,
         {
@@ -223,4 +369,607 @@ export async function searchStockSupplierByCode(
     }
 
     return response.json();
+}
+
+export type StockTransferBatchPayload = {
+    BatchNumber: string;
+    Quantity: number;
+};
+
+export type BatchDetailsRequest = {
+    FromWhs: string;
+    InTransNo: string;
+    BaseEntry: string;
+    BaseLineId: string;
+    ItemCode: string;
+    Quantity: number;
+};
+
+export type BatchDetailsResponse =
+    | StockTransferBatchPayload[]
+    | {
+        status?: boolean;
+        success?: boolean;
+        message?: string;
+        data?: Array<Record<string, unknown>>;
+    };
+
+export async function getStockTransferBatchDetails(
+    request: BatchDetailsRequest
+): Promise<StockTransferBatchPayload[]> {
+    const url = API_ROUTES.StockTransfer.batchDetails;
+
+    console.log("Batch Details URL:", url);
+    console.log("Batch Details Request:", request);
+
+    const response = await fetch(url, {
+        method: "POST",
+        headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            "ngrok-skip-browser-warning": "true",
+        },
+        body: JSON.stringify(request),
+    });
+
+    const responseText = await response.text();
+
+    if (!response.ok) {
+        console.error("Batch Details API Error:", responseText);
+        throw new Error(
+            responseText || `Failed to load batch details (HTTP ${response.status}).`
+        );
+    }
+
+    if (!responseText.trim()) {
+        return [];
+    }
+
+    const result = JSON.parse(responseText) as BatchDetailsResponse;
+
+    console.log("Batch Details Response:", result);
+
+    if (!Array.isArray(result) && (result?.status === false || result?.success === false)) {
+        throw new Error(result.message || "Failed to load batch details.");
+    }
+
+    const rows = Array.isArray(result) ? result : (result?.data ?? []);
+
+    return rows
+        .map((row) => {
+            const record = row as Record<string, unknown>;
+            const batchNumber = String(
+                record.BatchNumber ??
+                record.batchNumber ??
+                record.DistNumber ??
+                record.distNumber ??
+                ""
+            ).trim();
+            const quantity = Number(record.Quantity ?? record.quantity ?? 0);
+
+            return {
+                BatchNumber: batchNumber,
+                Quantity: Number.isFinite(quantity) ? quantity : 0,
+            };
+        })
+        .filter((batch) => batch.BatchNumber !== "" && batch.Quantity > 0);
+}
+
+export type StockTransferSerialNumberPayload = {
+    InternalSerialNumber: string;
+    ManufacturerSerialNumber: string;
+    Quantity: string;
+};
+
+export type StockTransferLinePayload = {
+    ItemCode: string;
+    Quantity: string;
+    WarehouseCode: string;
+    FromWarehouseCode: string;
+    U_DRtnDate: string | null;
+    U_DStkLine: string | null;
+    U_SerialNo: string | null;
+    BatchNumbers: StockTransferBatchPayload[];
+    SerialNumbers: StockTransferSerialNumberPayload[];
+};
+
+export type StockTransferSavePayload = {
+    CardCode: string | null;
+    CardName: string | null;
+    DocDate: string;
+    FromWarehouse: string;
+    ToWarehouse: string;
+    Comments: string | null;
+    U_IWizard: string;
+    U_VehilceNo: string | null;
+    U_DriverName: string | null;
+    U_LRM: string | null;
+    U_mobno: string | null;
+    U_MOT: string | null;
+    U_OWTRDE: string | null;
+    U_InvDN: string | null;
+    U_InvDE: string | null;
+    TaxDate: string;
+    userId: string;
+    userName: string;
+    password: string;
+    Series: string;
+    StockTransferLines: StockTransferLinePayload[];
+};
+
+export type StockTransferSaveResponse = {
+    success: boolean;
+    docEntry: string;
+    docNum: string;
+    message: string;
+};
+
+export async function saveStockTransfer(
+    payload: StockTransferSavePayload,
+    endpointUrl: string = API_ROUTES.StockTransfer.save
+): Promise<StockTransferSaveResponse> {
+    const url = endpointUrl;
+
+    console.log("Stock Transfer Save URL:", url);
+    console.log("Stock Transfer Save Payload:", payload);
+
+    const response = await fetch(url, {
+        method: "POST",
+        headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            "ngrok-skip-browser-warning": "true",
+        },
+        body: JSON.stringify(payload),
+    });
+
+    const responseText = await response.text();
+    let parsed: Record<string, unknown> = {};
+
+    if (responseText.trim()) {
+        try {
+            const json = JSON.parse(responseText);
+            if (json && typeof json === "object" && !Array.isArray(json)) {
+                parsed = json as Record<string, unknown>;
+            }
+        } catch {
+            if (!response.ok) {
+                throw new Error(responseText.trim());
+            }
+            return {
+                success: true,
+                docEntry: "",
+                docNum: "",
+                message: responseText.trim(),
+            };
+        }
+    }
+
+    const rawSuccess =
+        parsed.success ?? parsed.Success ?? parsed.status ?? parsed.Status;
+    const docEntry = String(parsed.docEntry ?? parsed.DocEntry ?? "").trim();
+    const docNum = String(parsed.docNum ?? parsed.DocNum ?? "").trim();
+    const message = String(
+        parsed.message ??
+        parsed.Message ??
+        parsed.error ??
+        responseText ??
+        ""
+    ).trim();
+
+    if (!response.ok || rawSuccess === false) {
+        throw new Error(
+            message || `Stock transfer posting failed (HTTP ${response.status}).`
+        );
+    }
+
+    return {
+        success: rawSuccess === undefined ? true : Boolean(rawSuccess),
+        docEntry,
+        docNum,
+        message: message || "Stock Transfer Created Successfully in SAP",
+    };
+}
+
+export type DSStockTransferHeader = {
+    docEntry: string;
+    docNum: string;
+    docDate: string;
+    cardCode: string;
+    cardName: string;
+    fromWarehouse: string;
+    toWarehouse: string;
+    dueDate: string;
+    comments: string;
+    seriesName: string;
+    vehicleNo: string;
+    driverName: string;
+    mobileNo: string;
+    modeofTransp: string;
+    licenseNo: string;
+    brand?: string;
+    reference?: string;
+};
+
+export type DSStockTransferItem = {
+    lineId: string;
+    itemCode: string;
+    description: string;
+    inStock: string;
+    quantity: string;
+    baseKey: string;
+    baseLine: string;
+    status?: string;
+    serialNo?: string;
+    complaintNo?: string;
+    complaintDate?: string;
+    reason?: string;
+};
+
+export type DSStockTransferResponse = {
+    header: DSStockTransferHeader | null;
+    items: DSStockTransferItem[];
+    status: string;
+    message: string;
+};
+
+function readField(record: Record<string, unknown>, ...keys: string[]): string {
+    for (const key of keys) {
+        const value = record[key];
+        if (value !== null && value !== undefined) {
+            return String(value);
+        }
+    }
+    return "";
+}
+
+function parseStockTransferResponse(raw: Record<string, unknown>): DSStockTransferResponse {
+    const rawHeader = (raw.header ?? raw.Header ?? null) as Record<
+        string,
+        unknown
+    > | null;
+    const rawItems = (raw.items ?? raw.Items ?? []) as Array<
+        Record<string, unknown>
+    >;
+
+    const header: DSStockTransferHeader | null = rawHeader
+        ? {
+              docEntry: readField(rawHeader, "docEntry", "DocEntry"),
+              docNum: readField(rawHeader, "docNum", "DocNum"),
+              docDate: readField(rawHeader, "docDate", "DocDate"),
+              cardCode: readField(rawHeader, "cardCode", "CardCode"),
+              cardName: readField(rawHeader, "cardName", "CardName"),
+              fromWarehouse: readField(rawHeader, "fromWarehouse", "FromWarehouse"),
+              toWarehouse: readField(rawHeader, "toWarehouse", "ToWarehouse"),
+              dueDate: readField(rawHeader, "dueDate", "DueDate"),
+              comments: readField(rawHeader, "comments", "Comments"),
+              seriesName: readField(rawHeader, "seriesName", "SeriesName"),
+              vehicleNo: readField(rawHeader, "vehicleNo", "VehicleNo"),
+              driverName: readField(rawHeader, "driverName", "DriverName"),
+              mobileNo: readField(rawHeader, "mobileNo", "MobileNo"),
+              modeofTransp: readField(rawHeader, "modeofTransp", "ModeofTransp"),
+              licenseNo: readField(rawHeader, "licenseNo", "LicenseNo"),
+              brand: readField(rawHeader, "brand", "Brand", "u_Brand", "U_Brand"),
+              reference: readField(rawHeader, "reference", "Reference", "u_Ref", "U_Ref"),
+          }
+        : null;
+
+    const items: DSStockTransferItem[] = Array.isArray(rawItems)
+        ? rawItems.map((item) => ({
+              lineId: readField(item, "lineID", "LineID", "lineId", "LineId"),
+              itemCode: readField(item, "itemCode", "ItemCode", "product", "Product"),
+              description: readField(
+                  item,
+                  "description",
+                  "Description",
+                  "itemName",
+                  "ItemName"
+              ),
+              inStock: readField(item, "inStock", "InStock"),
+              quantity: readField(item, "quantity", "Quantity"),
+              baseKey: readField(item, "baseKey", "BaseKey"),
+              baseLine: readField(item, "baseLine", "BaseLine"),
+              status: readField(item, "status", "Status"),
+              serialNo: readField(item, "serialNo", "SerialNo", "u_SerialNo", "U_SerialNo"),
+              complaintNo: readField(item, "complaintNo", "ComplaintNo", "u_CompNo", "U_CompNo"),
+              complaintDate: readField(item, "complaintDate", "ComplaintDate", "u_CompDate", "U_CompDate"),
+              reason: readField(item, "reason", "Reason", "u_Reason", "U_Reason"),
+          }))
+        : [];
+
+    return {
+        header,
+        items,
+        status: readField(raw, "status", "Status"),
+        message: readField(raw, "message", "Message"),
+    };
+}
+
+export async function getDSStockTransferResponse(
+    docEntry: string,
+    userId: string
+): Promise<DSStockTransferResponse> {
+    const params = new URLSearchParams({
+        docEntry: docEntry.trim(),
+        UserID: userId,
+    });
+
+    const url = `${API_ROUTES.StockTransfer.dsResponse}?${params.toString()}`;
+
+    console.log("DSStockTransferResponse URL:", url);
+
+    const response = await fetch(url, {
+        method: "GET",
+        headers: {
+            Accept: "application/json",
+            "ngrok-skip-browser-warning": "true",
+        },
+        cache: "no-store",
+    });
+
+    const responseText = await response.text();
+
+    if (!response.ok) {
+        throw new Error(
+            responseText.trim() ||
+                `Failed to fetch InTransit details (HTTP ${response.status}).`
+        );
+    }
+
+    const raw = (responseText.trim() ? JSON.parse(responseText) : {}) as Record<
+        string,
+        unknown
+    >;
+
+    console.log("DSStockTransferResponse Result:", raw);
+
+    return parseStockTransferResponse(raw);
+}
+
+export type StockFindPopupItem = {
+    docEntry: string;
+    docNum: string;
+    docDate: string;
+    fromWhs: string;
+    toWhs: string;
+    seriesName: string;
+};
+
+export async function findStockTransferPopup(
+    docNum: string,
+    userId: string,
+    endpointUrl: string = API_ROUTES.StockTransfer.findPopup
+): Promise<StockFindPopupItem[]> {
+    const trimmedDocNum = docNum.trim();
+    const params = new URLSearchParams({
+        docNum: trimmedDocNum ? trimmedDocNum : "null",
+        UserID: userId,
+    });
+
+    const url = `${endpointUrl}?${params.toString()}`;
+
+    const response = await fetch(url, {
+        method: "GET",
+        headers: {
+            Accept: "application/json",
+            "ngrok-skip-browser-warning": "true",
+        },
+        cache: "no-store",
+    });
+
+    const responseText = await response.text();
+
+    if (!response.ok) {
+        throw new Error(
+            responseText.trim() ||
+                `Failed to load stock transfer list (HTTP ${response.status}).`
+        );
+    }
+
+    const raw = responseText.trim() ? JSON.parse(responseText) : [];
+    const list = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.data)
+            ? raw.data
+            : [];
+
+    return (list as Array<Record<string, unknown>>).map((row) => ({
+        docEntry: readField(row, "docEntry", "DocEntry"),
+        docNum: readField(row, "docNum", "DocNum"),
+        docDate: readField(row, "docDate", "DocDate"),
+        fromWhs: readField(row, "fromWhs", "FromWhs"),
+        toWhs: readField(row, "toWhs", "ToWhs"),
+        seriesName: readField(row, "seriesName", "SeriesName"),
+    }));
+}
+
+export async function getFindStockTransferResponse(
+    docEntry: string,
+    endpointUrl: string = API_ROUTES.StockTransfer.findResponse
+): Promise<DSStockTransferResponse> {
+    const params = new URLSearchParams({
+        docEntry: docEntry.trim(),
+    });
+
+    const url = `${endpointUrl}?${params.toString()}`;
+
+    const response = await fetch(url, {
+        method: "GET",
+        headers: {
+            Accept: "application/json",
+            "ngrok-skip-browser-warning": "true",
+        },
+        cache: "no-store",
+    });
+
+    const responseText = await response.text();
+
+    if (!response.ok) {
+        throw new Error(
+            responseText.trim() ||
+                `Failed to fetch stock transfer details (HTTP ${response.status}).`
+        );
+    }
+
+    const raw = (responseText.trim() ? JSON.parse(responseText) : {}) as Record<
+        string,
+        unknown
+    >;
+
+    return parseStockTransferResponse(raw);
+}
+
+export function formatApiDateForInput(
+    raw: string | undefined | null,
+    fallback: string
+): string {
+    const value = String(raw ?? "").trim();
+    if (!value) return fallback;
+
+    const isoMatch = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (isoMatch) {
+        return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+    }
+
+    const slashMatch = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (slashMatch) {
+        const first = Number(slashMatch[1]);
+        const second = Number(slashMatch[2]);
+        const year = slashMatch[3];
+        const month = first > 12 ? second : first;
+        const day = first > 12 ? first : second;
+        return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) {
+        const y = parsed.getFullYear();
+        const m = String(parsed.getMonth() + 1).padStart(2, "0");
+        const d = String(parsed.getDate()).padStart(2, "0");
+        return `${y}-${m}-${d}`;
+    }
+
+    return fallback;
+}
+
+export function formatPopupDisplayDate(raw: string | undefined | null): string {
+    const value = String(raw ?? "").trim();
+    if (!value) return "-";
+    return value.replace(/\s+12:00:00\s*(AM|PM)?$/i, "").trim();
+}
+
+async function fetchDamageWarehouseList(
+    endpointUrl: string,
+    userId: string
+): Promise<StockWarehouse[]> {
+    const params = new URLSearchParams({ userId });
+    const response = await fetch(`${endpointUrl}?${params.toString()}`, {
+        method: "GET",
+        headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            "ngrok-skip-browser-warning": "true",
+        },
+        cache: "no-store",
+    });
+
+    const responseText = await response.text();
+    if (!response.ok) {
+        throw new Error(
+            responseText.trim() || `Failed to load warehouses (HTTP ${response.status}).`
+        );
+    }
+
+    const raw = responseText.trim() ? JSON.parse(responseText) : [];
+    const list = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.data)
+            ? raw.data
+            : [];
+
+    return list
+        .map((item: unknown) => {
+            if (typeof item === "string") {
+                return { whsCode: item.trim() };
+            }
+            const record = item as Record<string, unknown>;
+            return {
+                whsCode: readField(
+                    record,
+                    "whsCode",
+                    "WhsCode",
+                    "warehouseCode",
+                    "WarehouseCode",
+                    "code",
+                    "Code"
+                ).trim(),
+            };
+        })
+        .filter((item: StockWarehouse) => item.whsCode.length > 0);
+}
+
+export function fillDamageStockFromWarehouse(userId: string): Promise<StockWarehouse[]> {
+    return fetchDamageWarehouseList(API_ROUTES.DamageStockTransfer.Fromwhs, userId);
+}
+
+export function fillDamageStockToWarehouse(userId: string): Promise<StockWarehouse[]> {
+    return fetchDamageWarehouseList(API_ROUTES.DamageStockTransfer.Tomwhs, userId);
+}
+
+export type DamageStockBrand = {
+    code: string;
+    name: string;
+};
+
+export async function fillDamageStockBrands(userId: string): Promise<DamageStockBrand[]> {
+    const params = new URLSearchParams({ userId });
+    const response = await fetch(`${API_ROUTES.DamageStockTransfer.brand}?${params.toString()}`, {
+        method: "GET",
+        headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            "ngrok-skip-browser-warning": "true",
+        },
+        cache: "no-store",
+    });
+
+    const responseText = await response.text();
+    if (!response.ok) {
+        throw new Error(
+            responseText.trim() || `Failed to load brands (HTTP ${response.status}).`
+        );
+    }
+
+    const raw = responseText.trim() ? JSON.parse(responseText) : [];
+    const list = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.data)
+            ? raw.data
+            : [];
+
+    return list
+        .map((item: unknown) => {
+            if (typeof item === "string") {
+                return { code: item.trim(), name: item.trim() };
+            }
+            const record = item as Record<string, unknown>;
+            const name = readField(
+                record,
+                "brand",
+                "Brand",
+                "brandName",
+                "BrandName",
+                "firmName",
+                "FirmName",
+                "name",
+                "Name",
+                "code",
+                "Code"
+            ).trim();
+            const code =
+                readField(record, "code", "Code", "firmCode", "FirmCode", "brandCode", "BrandCode").trim() ||
+                name;
+            return { code, name };
+        })
+        .filter((b: DamageStockBrand) => b.name.length > 0);
 }

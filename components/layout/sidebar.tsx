@@ -25,6 +25,7 @@ export const navigationItems = [
   { name: "Sales Quotation", icon: "clipboard", target: TRANSACTION_ENTRY_ROUTES["sales-quotation"] },
   { name: "Inventory Count", icon: "grid", target: TRANSACTION_ENTRY_ROUTES["inventory-count"] },
   { name: "Reports", icon: "chart", target: APP_ROUTES.reports },
+  { name: "Sales Return", icon: "rotate", target: TRANSACTION_ENTRY_ROUTES["sales-return"] },
 ] as const satisfies ReadonlyArray<{
   name: string;
   icon: IconName;

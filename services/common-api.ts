@@ -24,18 +24,24 @@ export interface Approval {
 }
 
 export interface DeliveryWarehouse {
-  code: string;
-  name: string;
+  whsCode: string;
 }
 
 type ApiRow = Record<string, unknown>;
+
+function resolveApiUrl(endpoint: string): string {
+  if (/^https?:\/\//i.test(endpoint)) {
+    return endpoint;
+  }
+  return `${API_ROUTES.apiBaseUrl.replace(/\/$/, "")}${endpoint.startsWith("/") ? endpoint : `/${endpoint}`}`;
+}
 
 async function fetchList<T>(
   endpoint: string,
   signal?: AbortSignal,
 ): Promise<T[]> {
   const response = await fetch(
-    `${API_ROUTES.apiBaseUrl}${endpoint}`,
+    resolveApiUrl(endpoint),
     {
       method: "GET",
       headers: {

@@ -49,7 +49,7 @@ export type TransactionKind =
   | "damage-stock"
   | "deposit"
   | "inventory-count"
-  | "sales-return";
+  | "sales-return" | "grpo";
 
 export type SalesOrderItem = {
   code: string;
@@ -253,8 +253,38 @@ export type StockTransferRow = {
   lineId: number;
   itemCode: string;
   itemName: string;
-   inStock: number;
+  inStock: number;
   quantity: number;
+  baseEntry?: string;
+  baseLine?: string;
+};
+
+export type StockTransferSerialNumber = {
+  Select: string;
+  SysNumber: number | string;
+  DistNumber: string;
+  BinEntry: number | string;
+  Quantity: number | string;
+  ItemCode: string;
+  WhsCode: string;
+  LineNo: number;
+  ManageBy: string;
+  InDate: string;
+};
+
+export type StockTransferSerialAllocation = {
+  rowNo: number;
+  lineNo: string;
+  itemCode: string;
+  itemName: string;
+  whsCode: string;
+  requiredQuantity: number;
+  allocatedQuantity: number;
+  manageMethod: number;
+  baseLineNo: string;
+  dsDocEntry: string;
+  binEntry?: string;
+  serialNumbers: StockTransferSerialNumber[];
 };
 
 export type StockTransferDetails = {
@@ -267,6 +297,7 @@ export type StockTransferDetails = {
   documentDate: string;
   serialNumber: string;
   rows: StockTransferRow[];
+  serialAllocations?: StockTransferSerialAllocation[];
   modeOfTransport: string;
   mobileNumber: string;
   licenseNumber: string;
@@ -301,8 +332,15 @@ export type DamageStockRow = {
   lineId: number;
   itemCode: string;
   itemName: string;
+  inStock?: number;
   quantity: number;
   status: "Damaged" | "Pending" | "Approved" | "Written off";
+  serialNo?: string;
+  complaintNo?: string;
+  complaintDate?: string;
+  reason?: string;
+  baseEntry?: string;
+  baseLine?: string;
 };
 
 export type DamageStockDetails = {
@@ -315,6 +353,7 @@ export type DamageStockDetails = {
   documentDate: string;
   serialNumber: string;
   rows: DamageStockRow[];
+  serialAllocations?: StockTransferSerialAllocation[];
   remarks: string;
   reference: string;
 };

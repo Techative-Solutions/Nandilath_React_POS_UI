@@ -59,13 +59,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+function resolveApiUrl(endpoint: string): string {
+  if (/^https?:\/\//i.test(endpoint)) {
+    return endpoint;
+  }
+  return `${API_ROUTES.apiBaseUrl.replace(/\/$/, "")}${endpoint.startsWith("/") ? endpoint : `/${endpoint}`}`;
+}
+
 export async function getItemDetails(
   request: ItemDetailsRequest,
   signal?: AbortSignal,
 ): Promise<ItemDetailsResponse> {
   debugger;
   const response = await fetch(
-    `${API_ROUTES.apiBaseUrl}${API_ROUTES.getItemDetails}`,
+    resolveApiUrl(API_ROUTES.getItemDetails),
     {
       method: "POST",
       headers: {
@@ -152,7 +159,7 @@ export async function searchItems(
   signal?: AbortSignal,
 ): Promise<ItemSearchResult[]> {
   const response = await fetch(
-    `${API_ROUTES.apiBaseUrl}${API_ROUTES.searchItems}`,
+    resolveApiUrl(API_ROUTES.searchItems),
     {
       method: "POST",
       headers: {
