@@ -400,7 +400,7 @@ export default function SalesInvoicePage({
             console.log("json", JSON.stringify(requestData));
             debugger;
             const response = await axios.post(
-                `${API_ROUTES.getItemDetails}`,
+                `${API_ROUTES.SalesInvoice.GetItemDetails}`,
                 requestData
             );
 

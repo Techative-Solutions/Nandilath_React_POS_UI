@@ -4,8 +4,10 @@ import { createContext, useContext } from "react";
 
 export const PENDING_TOAST_STORAGE_KEY = "gmart-pending-toast";
 
+export type ToastVariant = "success" | "error" | "warning";
+
 export type ToastContextValue = {
-  notify: (message: string, variant?: "success" | "error") => void;
+  notify: (message: string, variant?: ToastVariant) => void;
 };
 
 export type AppTheme =

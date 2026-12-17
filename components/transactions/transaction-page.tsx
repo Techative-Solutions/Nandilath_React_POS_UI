@@ -495,13 +495,29 @@ export default function TransactionPage({ kind, mode = "list" }: TransactionPage
 
   const total = records.reduce((sum, record) => sum + record.amount, 0);
   const currentDate = '2026-12-14';
+  const isSinglePageEntry =
+    isCreatePage && (kind === "stock-transfer" || kind === "damage-stock");
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${isSinglePageEntry ? " st-single-page-shell" : ""}`}>
       <Sidebar activePage={activePage} onNavigate={navigateTo} />
       <main className="main-content">
-        <AppBar activePage={activePage} title={isCreatePage ? config.createLabel : undefined} />
-        <div className={`dashboard-content transaction-content ${isCreatePage ? "transaction-entry-content" : ""}${isCreatePage && kind === "invoice" ? " sales-invoice-entry-content" : ""}`}>
+        <AppBar
+          activePage={activePage}
+          title={
+            kind === "stock-transfer"
+              ? "Stock Transfer"
+              : kind === "damage-stock"
+                ? "Damage Stock"
+                : isCreatePage
+                  ? config.createLabel
+                  : undefined
+          }
+          hideBreadcrumbPrefix={kind === "stock-transfer" || kind === "damage-stock"}
+        />
+        <div
+          className={`dashboard-content transaction-content ${isCreatePage ? "transaction-entry-content" : ""}${isCreatePage && kind === "invoice" ? " sales-invoice-entry-content" : ""}${isSinglePageEntry ? " st-single-page-content" : ""}`}
+        >
           {!isCreatePage && <section className="customer-welcome">
             <div>
               <div className="eyebrow"><span className="live-dot" /> {config.eyebrow}</div>
@@ -618,8 +634,8 @@ export default function TransactionPage({ kind, mode = "list" }: TransactionPage
               title={config.createLabel}
               description={config.description}
               icon={kind === "grpo" || kind === "goods-receipt" || kind === "stock-transfer" || kind === "inventory-count" ? "package" : kind === "sales-return" || kind === "goods-return" || kind === "damage-stock" ? "rotate" : kind === "incoming-payment" ? "wallet" : "receipt"}
-              className={`${kind === "invoice" || kind === "cash-bill" || kind === "incoming-payment" || kind === "ar-credit-note" || kind === "grpo" || kind === "goods-return" || kind === "goods-receipt" || kind === "ap-invoice" || kind === "ap-credit-note" || kind === "stock-transfer" || kind === "damage-stock" || kind === "deposit" || kind === "inventory-count" || kind === "sales-order" || kind === "sales-quotation" ? "sales-order-modal" : ""}${isCreatePage && kind === "invoice" ? " sales-invoice-page-modal" : ""}`}
-              backdropClassName={isCreatePage ? "transaction-entry-backdrop" : ""}
+              className={`${kind === "invoice" || kind === "cash-bill" || kind === "incoming-payment" || kind === "ar-credit-note" || kind === "grpo" || kind === "goods-return" || kind === "goods-receipt" || kind === "ap-invoice" || kind === "ap-credit-note" || kind === "stock-transfer" || kind === "damage-stock" || kind === "deposit" || kind === "inventory-count" || kind === "sales-order" || kind === "sales-quotation" ? "sales-order-modal" : ""}${isCreatePage && kind === "invoice" ? " sales-invoice-page-modal" : ""}${isSinglePageEntry ? " st-page-modal" : ""}`}
+              backdropClassName={`${isCreatePage ? "transaction-entry-backdrop" : ""}${isSinglePageEntry ? " st-page-backdrop" : ""}`.trim()}
               onClose={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
             >
               {kind === "ar-credit-note" ? (
@@ -695,6 +711,7 @@ export default function TransactionPage({ kind, mode = "list" }: TransactionPage
                 />
               ) : kind === "stock-transfer" ? (
                 <StockTransferForm
+                  key={`${kind}-${mode}`}
                   currentDate={currentDate}
                   existingTransfers={records}
                   onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}
@@ -717,6 +734,7 @@ export default function TransactionPage({ kind, mode = "list" }: TransactionPage
                 />
               ) : kind === "damage-stock" ? (
                 <DamageStockForm
+                  key={`${kind}-${mode}`}
                   currentDate={currentDate}
                   existingDamageStocks={records}
                   onCancel={() => isCreatePage ? router.push(TRANSACTION_LIST_ROUTES[kind]) : setCreateOpen(false)}

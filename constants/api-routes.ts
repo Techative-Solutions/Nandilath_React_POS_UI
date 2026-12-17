@@ -1,21 +1,40 @@
 const apiBaseUrl = "https://localhost:7130";
+
 export const API_ROUTES = {
-  apiBaseUrl: "https://localhost:7130",
+  apiBaseUrl,
   auth: {
     login: `${apiBaseUrl}/api/login`,
     logout: "/api/auth/logout",
     session: "/api/auth/session",
   },
-  SalesInvoice:{
-    GetInvoiceList: `${apiBaseUrl}/api/SalesInvoice/GetInvoiceList`
+  StockTransfer: {
+    whs: `${apiBaseUrl}/api/StockTransfer/FillStockWarehouse`,
+    dsResponse: `${apiBaseUrl}/api/StockTransfer/DSStockTransferResponse`,
+    findPopup: `${apiBaseUrl}/api/StockTransfer/FindPoup`,
+    findResponse: `${apiBaseUrl}/api/StockTransfer/FindStockTransferResponse`,
+    batchDetails: `${apiBaseUrl}/api/StockTransfer/GetStockTransferBatchDetails`,
+    save: `${apiBaseUrl}/api/StockTransfer/SaveStockTransfer`,
+  },
+  DamageStockTransfer: {
+    Fromwhs: `${apiBaseUrl}/api/DamageStock/FromWarehouse`,
+    Tomwhs: `${apiBaseUrl}/api/DamageStock/ToWarehouse`,
+    findPopup: `${apiBaseUrl}/api/DamageStock/FindPoup`,
+    findResponse: `${apiBaseUrl}/api/DamageStock/FindStockTransferResponse`,
+    batchDetails: `${apiBaseUrl}/api/DamageStock/GetStockTransferSerialDetails`,
+    save: `${apiBaseUrl}/api/DamageStock/SaveStockTransfer`,
+    brand: `${apiBaseUrl}/api/DamageStock/FillDStockBrand`,
+  },
+  SalesInvoice: {
+    GetInvoiceList: `${apiBaseUrl}/api/SalesInvoice/GetInvoiceList`,
+    GetItemDetails: `${apiBaseUrl}/api/SalesOrder/GetItemDetails`,
   },
   customers: "/api/customers/codes",
   customerDetails: "/api/Customers/custCode",
   getSalesEmployee: `${apiBaseUrl}/api/Common/salesEmp`,
 
-  // Item search API
+  // Item search & details API
   searchItems: `${apiBaseUrl}/api/SalesOrder/ItemSearch`,
-  getItemDetails: `${apiBaseUrl}/api/SalesOrder/GetItemDetails`,
+  getItemDetails: "/api/Common/select",
 
   getGSTType: `${apiBaseUrl}/api/Common/GSTType`,
   getPlaceOfSupply: `${apiBaseUrl}/api/Common/PlaceOfSupply`,

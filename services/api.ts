@@ -98,6 +98,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 function apiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) {
+    return path;
+  }
   return `${API_ROUTES.apiBaseUrl.replace(/\/$/, "")}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
@@ -207,6 +210,54 @@ export function createTransaction(
   );
 }
 
+const AUTH_CREDENTIALS_STORAGE_KEY = "gmart_auth_credentials";
+
+export type StoredAuthCredentials = {
+  userName: string;
+  password: string;
+};
+
+export function saveAuthCredentials(credentials: StoredAuthCredentials) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      AUTH_CREDENTIALS_STORAGE_KEY,
+      JSON.stringify({
+        userName: credentials.userName.trim(),
+        password: credentials.password,
+      }),
+    );
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export function getAuthCredentials(): StoredAuthCredentials {
+  if (typeof window === "undefined") {
+    return { userName: "", password: "" };
+  }
+  try {
+    const raw = window.localStorage.getItem(AUTH_CREDENTIALS_STORAGE_KEY);
+    if (!raw) return { userName: "", password: "" };
+    const parsed = JSON.parse(raw) as Partial<StoredAuthCredentials>;
+    return {
+      userName: typeof parsed.userName === "string" ? parsed.userName : "",
+      password: typeof parsed.password === "string" ? parsed.password : "",
+    };
+  } catch {
+    return { userName: "", password: "" };
+  }
+}
+
+export function clearAuthCredentials() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(AUTH_CREDENTIALS_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 export function login(input: { userName: string; password: string }) {
   return request<{ success: true; userName: string }>(API_ROUTES.auth.login, {
     method: "POST",
@@ -219,6 +270,7 @@ export function getCurrentUser() {
 }
 
 export function logout() {
+  clearAuthCredentials();
   return request<{ success: true }>(API_ROUTES.auth.logout, {
     method: "POST",
   });
@@ -241,7 +293,7 @@ export const searchItems = async (request: ItemSearchRequest) => {
 };
 
 export function getTaxCodes(userId: string){
-  return request<>(
+  return request<TaxCodeOption[]>(
     `${apiUrl(`${API_ROUTES.getTaxCode}/${encodeURIComponent(userId)}`)}`
   )
 }

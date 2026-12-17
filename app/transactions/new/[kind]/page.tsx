@@ -82,5 +82,5 @@ export default async function NewTransactionPage({
     notFound();
   }
 
-  return <TransactionPage kind={kind} mode="create" />;
+  return <TransactionPage key={kind} kind={kind} mode="create" />;
 }

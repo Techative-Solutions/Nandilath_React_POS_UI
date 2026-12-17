@@ -435,7 +435,8 @@ import { Input, Select } from "@/components/ui/fields";
 import { Icon } from "@/components/ui/icon";
 import { FormTabs } from "@/components/ui/form-tabs";
 import { useToast } from "@/hooks/use-toast";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { getAuthCredentials } from "@/services/api";
+import { useEffect, useMemo, useState, useRef, type FormEvent } from "react";
 import {
   searchStockSupplierByName,
   searchStockSupplierByCode,
@@ -451,10 +452,74 @@ import {
 import type {
   BusinessTransaction,
   CreateBusinessTransactionInput,
-  StockTransferDetails,
   StockTransferRow,
+  StockTransferSerialAllocation,
 } from "@/types/pos";
 
+
+import {
+  GetSeries,
+  GetSeries1,
+  findStockTransferPopup,
+  getDSStockTransferResponse,
+  getFindStockTransferResponse,
+  getStockTransferBatchDetails,
+  saveStockTransfer,
+  type GetSeriestype,
+  type GetSeriestype1,
+  type StockFindPopupItem,
+  type StockTransferGridItem,
+  type StockTransferSavePayload,
+} from "@/services/stock-supplier";
+
+function formatApiDateForInput(raw: string | undefined | null, fallback: string): string {
+  const value = String(raw ?? "").trim();
+  if (!value) return fallback;
+
+  const isoMatch = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+  }
+
+  const slashMatch = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (slashMatch) {
+    const first = Number(slashMatch[1]);
+    const second = Number(slashMatch[2]);
+    const year = slashMatch[3];
+    const month = first > 12 ? second : first;
+    const day = first > 12 ? first : second;
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+
+  const parsed = new Date(value);
+  if (!Number.isNaN(parsed.getTime())) {
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, "0");
+    const d = String(parsed.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  return fallback;
+}
+
+function formatPopupDisplayDate(raw: string | undefined | null): string {
+  const value = String(raw ?? "").trim();
+  if (!value) return "-";
+  return value.replace(/\s+12:00:00\s*(AM|PM)?$/i, "").trim();
+}
+type SerialItemRow = {
+  itemCode: string;
+  itemName: string;
+  warehouse: string;
+  quantity: number;
+};
+
+type SerialNumberRow = {
+  serialNo: string;
+  quantity: number;
+  warehouse: string;
+  agingDays: number;
+};
 type StockTransferFormProps = {
   currentDate: string;
   existingTransfers: BusinessTransaction[];
@@ -487,6 +552,8 @@ export function StockTransferForm({
   const [documentDate, setDocumentDate] = useState(currentDate);
   const [serialNumber, setSerialNumber] = useState("");
   const [inTransitDocumentNumber, setInTransitDocumentNumber] = useState("");
+  const [inTransitDocEntry, setInTransitDocEntry] = useState("");
+  const [inTransitLoading, setInTransitLoading] = useState(false);
   const [itemCode, setItemCode] = useState("");
   const [type, setType] = useState("Item");
   const [itemQuery, setItemQuery] = useState("");
@@ -520,13 +587,112 @@ export function StockTransferForm({
   const [warehouseLoading, setWarehouseLoading] = useState(false);
   const [modeOfTransportoptions, setModeOfTransportoptions] = useState<ModeOfTransport[]>([]);
   const [modeOfTransportLoading, setModeOfTransportLoading] = useState(false);
+
+
   const [serialPopupOpen, setSerialPopupOpen] = useState(false);
+  const [transportPopupOpen, setTransportPopupOpen] = useState(false);
 
-  const [serialSearch1, setSerialSearch1] = useState("");
-  const [serialSearch2, setSerialSearch2] = useState("");
+  const [screenMode, setScreenMode] = useState<"add" | "find" | "view">("add");
+  const [foundDocEntry, setFoundDocEntry] = useState("");
+  const [findPopupOpen, setFindPopupOpen] = useState(false);
+  const [findLoading, setFindLoading] = useState(false);
+  const [findResponseLoading, setFindResponseLoading] = useState(false);
+  const [findResults, setFindResults] = useState<StockFindPopupItem[]>([]);
+  const [findSearchQuery, setFindSearchQuery] = useState("");
+  const [selectedFindDocEntry, setSelectedFindDocEntry] = useState("");
 
-  const [selectedSerial1, setSelectedSerial1] = useState<string | null>(null);
-  const [selectedSerial2, setSelectedSerial2] = useState<string | null>(null);
+  const [serialItemData, setSerialItemData] =
+    useState<GetSeriestype[]>([]);
+
+  const [serialNumberData, setSerialNumberData] =
+    useState<GetSeriestype1[]>([]);
+
+  const [selectedSerialItem, setSelectedSerialItem] =
+    useState<GetSeriestype | null>(null);
+
+  const [selectedSerialNumbers, setSelectedSerialNumbers] =
+    useState<string[]>([]);
+
+  const [serialFind, setSerialFind] = useState("");
+  const [serialNumberSearch, setSerialNumberSearch] = useState("");
+
+  const [requiredQuantity, setRequiredQuantity] = useState("0");
+
+  const [serialGridLoading, setSerialGridLoading] = useState(false);
+  const [serialDetailsLoading, setSerialDetailsLoading] = useState(false);
+  const [allocatedSerialItems, setAllocatedSerialItems] = useState<
+    StockTransferSerialAllocation[]
+  >([]);
+  const allocatedSerialItemsRef = useRef<StockTransferSerialAllocation[]>([]);
+
+  const serialRequestId = useRef(0);
+  const needsResetOnRevealRef = useRef(false);
+
+
+  const [serialLoadType, setSerialLoadType] = useState("Load");
+
+  function resetFormFields() {
+    setScreenMode("add");
+    setFoundDocEntry("");
+    setFindPopupOpen(false);
+    setFindLoading(false);
+    setFindResponseLoading(false);
+    setFindResults([]);
+    setFindSearchQuery("");
+    setSelectedFindDocEntry("");
+    setSupplierCode("");
+    setName("");
+    setFromWarehouse(warehouses[0]?.whsCode ?? "TCR1-EGD");
+    setToWarehouse(warehouses[1]?.whsCode ?? "TCR1-JMJ");
+    setPostingDate(currentDate);
+    setDocumentDate(currentDate);
+    setSerialNumber("");
+    setInTransitDocumentNumber("");
+    setInTransitDocEntry("");
+    setInTransitLoading(false);
+    setItemCode("");
+    setType("Item");
+    setItemQuery("");
+    setQuantity("1");
+    setRows([]);
+    setModeOfTransport(modeOfTransportoptions[0]?.mode ?? "");
+    setMobileNumber("");
+    setLicenseNumber("");
+    setVehicleNumber("");
+    setDriverName("");
+    setRemarks("");
+    setSearchNumber("");
+    setSaving(false);
+    setSupplierSuggestions([]);
+    setSupplierDropdownOpen(false);
+    setSupplierSearchType("name");
+    setItemSuggestions([]);
+    setItemDropdownOpen(false);
+    setSerialPopupOpen(false);
+    setTransportPopupOpen(false);
+    setSerialItemData([]);
+    setSerialNumberData([]);
+    setSelectedSerialItem(null);
+    setSelectedSerialNumbers([]);
+    setSerialFind("");
+    setSerialNumberSearch("");
+    setRequiredQuantity("0");
+    setSerialLoadType("Load");
+    allocatedSerialItemsRef.current = [];
+    setAllocatedSerialItems([]);
+    serialRequestId.current += 1;
+  }
+
+  useEffect(() => {
+    if (needsResetOnRevealRef.current) {
+      needsResetOnRevealRef.current = false;
+      resetFormFields();
+    }
+    return () => {
+      needsResetOnRevealRef.current = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const matchingProducts = useMemo(() => {
     const query = itemQuery.trim().toLowerCase();
     return products.filter((product) =>
@@ -538,6 +704,12 @@ export function StockTransferForm({
 
   useEffect(() => {
     let cancelled = false;
+
+    if (itemCode) {
+      setItemSuggestions([]);
+      setItemDropdownOpen(false);
+      return;
+    }
 
     async function loadItems() {
       const searchText = itemQuery.trim();
@@ -582,7 +754,7 @@ export function StockTransferForm({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [itemQuery, type, fromWarehouse]);
+  }, [itemQuery, itemCode, type, fromWarehouse]);
   useEffect(() => {
     async function loadWarehouses() {
       try {
@@ -604,7 +776,7 @@ export function StockTransferForm({
         }
       } catch (error) {
         console.error("Warehouse loading error:", error);
-        notify("Unable to load warehouses.");
+        notify("Unable to load warehouses.", "error");
       } finally {
         setWarehouseLoading(false);
       }
@@ -628,7 +800,7 @@ export function StockTransferForm({
         }
       } catch (error) {
         console.error("Warehouse loading error:", error);
-        notify("Unable to load warehouses.");
+        notify("Unable to load warehouses.", "error");
       } finally {
         setWarehouseLoading(false);
       }
@@ -637,74 +809,336 @@ export function StockTransferForm({
     loadModeOfTransport();
   }, []);
 
-  function createSerial() {
-    setSerialPopupOpen(true);
+
+  function findStoredAllocation(item: GetSeriestype) {
+    return allocatedSerialItemsRef.current.find(
+      (entry) =>
+        entry.rowNo === item.RowNo &&
+        entry.itemCode === item.ItemCode &&
+        entry.whsCode === item.WhsCode
+    );
   }
-  type SerialGridRow = {
-    id: number;
-    documentNo: string;
-    itemCode: string;
-    itemName: string;
-    quantity: number;
-  };
 
-  const serialGrid1: SerialGridRow[] = [
-    {
-      id: 1,
-      documentNo: "ST-001",
-      itemCode: "ITEM001",
-      itemName: "Product One",
-      quantity: 10,
-    },
-    {
-      id: 2,
-      documentNo: "ST-002",
-      itemCode: "ITEM002",
-      itemName: "Product Two",
-      quantity: 20,
-    },
-  ];
-
-  const serialGrid2: SerialGridRow[] = [
-    {
-      id: 3,
-      documentNo: "ST-003",
-      itemCode: "ITEM003",
-      itemName: "Product Three",
-      quantity: 15,
-    },
-    {
-      id: 4,
-      documentNo: "ST-004",
-      itemCode: "ITEM004",
-      itemName: "Product Four",
-      quantity: 25,
-    },
-  ];
-
-  const filteredSerialGrid1 = useMemo(() => {
-    const search = serialSearch1.trim().toLowerCase();
-
-    return serialGrid1.filter((row) =>
-      [
-        row.documentNo,
-        row.itemCode,
-        row.itemName,
-      ].some((value) => value.toLowerCase().includes(search)),
+  function toggleSerialNumber(distNumber: string) {
+    setSelectedSerialNumbers((current) =>
+      current.includes(distNumber)
+        ? current.filter((serial) => serial !== distNumber)
+        : [...current, distNumber]
     );
-  }, [serialSearch1]);
+  }
 
-  const filteredSerialGrid2 = useMemo(() => {
-    const search = serialSearch2.trim().toLowerCase();
+  function handleUpdateSerialAllocation() {
+    if (!selectedSerialItem) {
+      notify("Please select an item.", "warning");
+      return;
+    }
 
-    return serialGrid2.filter((row) =>
-      [
-        row.documentNo,
-        row.itemCode,
-        row.itemName,
-      ].some((value) => value.toLowerCase().includes(search)),
+    const current = allocatedSerialItemsRef.current;
+    const isSameItem = (entry: StockTransferSerialAllocation) =>
+      entry.rowNo === selectedSerialItem.RowNo &&
+      entry.itemCode === selectedSerialItem.ItemCode &&
+      entry.whsCode === selectedSerialItem.WhsCode;
+    const exists = current.some(isSameItem);
+
+    // If the user unselected all serials for an already-updated item,
+    // remove its previously stored selection so unselected rows do not remain.
+    if (selectedSerialNumbers.length === 0) {
+      if (exists) {
+        const next = current.filter((entry) => !isSameItem(entry));
+        allocatedSerialItemsRef.current = next;
+        setAllocatedSerialItems(next);
+        notify(`${selectedSerialItem.ItemCode}: selection cleared.`, "warning");
+        return;
+      }
+
+      notify("Please select at least one serial number.", "warning");
+      return;
+    }
+
+    if (balanceQuantity > 0) {
+      notify("Please allocate the required quantity.", "warning");
+      return;
+    }
+
+    // Store strictly what is currently selected right now (discarding any previously unselected rows).
+    const selectedChildRows = serialNumberData.filter((serialRow) =>
+      selectedSerialNumbers.includes(serialRow.DistNumber)
     );
-  }, [serialSearch2]);
+
+    const allocationEntry: StockTransferSerialAllocation = {
+      rowNo: selectedSerialItem.RowNo,
+      lineNo: String(selectedSerialItem.LineNo),
+      itemCode: selectedSerialItem.ItemCode,
+      itemName: selectedSerialItem.ItemName,
+      whsCode: selectedSerialItem.WhsCode,
+      requiredQuantity: Number(requiredQuantity) || 0,
+      allocatedQuantity,
+      manageMethod: selectedSerialItem.ManageMethod,
+      baseLineNo: selectedSerialItem.BaseLineNo,
+      dsDocEntry: selectedSerialItem.DSDocEntry,
+      binEntry: selectedSerialItem.BinEntry,
+      serialNumbers: selectedChildRows,
+    };
+
+    const next = exists
+      ? current.map((entry) => (isSameItem(entry) ? allocationEntry : entry))
+      : [...current, allocationEntry];
+
+    allocatedSerialItemsRef.current = next;
+    setAllocatedSerialItems(next);
+
+    notify(
+      `${selectedSerialItem.ItemCode}: ${selectedChildRows.length} serial number(s) updated.`
+    );
+  }
+
+  async function createSerial() {
+    debugger;
+
+    if (rows.length === 0) {
+      notify("Please add at least one item.", "warning");
+      return;
+    }
+
+    if (!fromWarehouse || !toWarehouse) {
+      notify("Please select From Whs and To Whs.", "warning");
+      return;
+    }
+
+    try {
+
+      setSerialGridLoading(true);
+
+      setSerialPopupOpen(false);
+      setTransportPopupOpen(false);
+
+      setSerialItemData([]);
+      setSerialNumberData([]);
+
+      setSelectedSerialItem(null);
+      setSelectedSerialNumbers([]);
+
+      setSerialFind("");
+      setSerialNumberSearch("");
+
+      const grid: StockTransferGridItem[] = rows.map((row, index) => ({
+        LineId: index + 1,
+        BaseEntry: Number(row.baseEntry || inTransitDocEntry) || 0,
+        ItemCode: row.itemCode,
+        Quantity: Number(row.quantity),
+        WhsCode: fromWarehouse,
+        BaseLine:
+          row.baseLine !== undefined &&
+            row.baseLine !== "" &&
+            !Number.isNaN(Number(row.baseLine))
+            ? Number(row.baseLine)
+            : -1,
+      }));
+
+      const baseEntry =
+        inTransitDocEntry ||
+        rows.find((row) => row.baseEntry?.trim())?.baseEntry?.trim() ||
+        "";
+      // First API call
+      const result = await GetSeries(
+        inTransitDocumentNumber,
+        supplierCode,
+        toWarehouse,
+        fromWarehouse,
+        "1",
+        baseEntry,
+        grid
+      );
+
+      const items = result?.data ?? [];
+
+      if (items.length === 0) {
+        notify("No serial item details found.");
+        return;
+      }
+
+      // Keep only previously allocated entries that still match loaded grid rows
+      const syncedAllocations = allocatedSerialItemsRef.current.filter((entry) =>
+        items.some(
+          (item) =>
+            item.RowNo === entry.rowNo &&
+            item.ItemCode === entry.itemCode &&
+            item.WhsCode === entry.whsCode
+        )
+      );
+      allocatedSerialItemsRef.current = syncedAllocations;
+      setAllocatedSerialItems(syncedAllocations);
+
+      setSerialItemData(items);
+
+
+      // Open popup
+      setSerialPopupOpen(true);
+
+      // Automatically select first row
+      const firstItem = items[0];
+
+      setSelectedSerialItem(firstItem);
+
+      const storedFirst = findStoredAllocation(firstItem);
+      setRequiredQuantity(
+        String(storedFirst ? storedFirst.requiredQuantity : firstItem.Quantity || "0")
+      );
+
+      // Automatically call second API for first row
+      await loadSerialDetails(firstItem);
+
+    } catch (error) {
+
+      console.error("GetSeries error:", error);
+
+      notify("Unable to load serial item details.");
+
+    } finally {
+
+      setSerialGridLoading(false);
+    }
+  }
+
+  async function loadSerialDetails(item: GetSeriestype) {
+    debugger;
+
+    const requestId = ++serialRequestId.current;
+    const storedAllocation = findStoredAllocation(item);
+    const storedSerials = storedAllocation
+      ? storedAllocation.serialNumbers.map((serial) => serial.DistNumber)
+      : [];
+
+    try {
+      setSerialDetailsLoading(true);
+
+      setSerialNumberData([]);
+      setSelectedSerialNumbers(storedSerials);
+
+      const result = await GetSeries1(
+        item.ItemCode,
+        String(item.LineNo),
+        item.WhsCode,
+        String(item.BinEntry ?? "0"),
+        String(item.BaseLineNo === "-1" ? "" : item.BaseLineNo ?? "0"),
+        String(item.DSDocEntry ?? "0"),
+        "67"
+      );
+
+      // Ignore an older API response.
+      if (requestId !== serialRequestId.current) {
+        return;
+      }
+
+      if (!result?.status) {
+        setSerialNumberData([]);
+        setSelectedSerialNumbers([]);
+        notify(result?.message || "No serial details found.", "error");
+        return;
+      }
+
+      // IMPORTANT: Extract the data array from the response object.
+      const serialItems = Array.isArray(result?.data)
+        ? result.data
+        : [];
+
+      setSerialNumberData(serialItems);
+      setSelectedSerialNumbers(
+        storedSerials.filter((serial) =>
+          serialItems.some((row) => row.DistNumber === serial)
+        )
+      );
+
+      if (serialItems.length === 0) {
+        notify("No serial numbers found.", "error");
+      }
+
+    } catch (error) {
+      if (requestId === serialRequestId.current) {
+        console.error("Serial details error:", error);
+        setSerialNumberData([]);
+        setSelectedSerialNumbers([]);
+        notify("Unable to load serial details.", "error");
+      }
+    } finally {
+      if (requestId === serialRequestId.current) {
+        setSerialDetailsLoading(false);
+      }
+    }
+  }
+  const filteredSerialItems = useMemo(() => {
+
+    const search = serialFind.trim().toLowerCase();
+
+    return serialItemData.filter((item) =>
+      [
+        item.ItemCode,
+        item.ItemName,
+        item.WhsCode,
+      ].some((value) =>
+        String(value ?? "").toLowerCase().includes(search)
+      )
+    );
+
+  }, [serialFind, serialItemData]);
+
+
+  const currentSerialNumbers = useMemo(() => {
+    const search = serialNumberSearch.trim().toLowerCase();
+
+    return serialNumberData.filter((item) =>
+      [
+        item.DistNumber,
+        item.ItemCode,
+        item.WhsCode,
+        item.SysNumber
+      ].some((value) =>
+        String(value ?? "").toLowerCase().includes(search)
+      )
+    );
+  }, [serialNumberData, serialNumberSearch]);
+
+
+
+
+
+
+  const allocatedQuantity = serialNumberData
+    .filter((item) =>
+      selectedSerialNumbers.includes(item.DistNumber)
+    )
+    .reduce(
+      (sum, item) => sum + (Number(item.Quantity) || 0),
+      0
+    );
+
+  const balanceQuantity =
+    (Number(requiredQuantity) || 0) - allocatedQuantity;
+
+  const selectedItemStoredAllocation = useMemo(() => {
+    if (!selectedSerialItem) return undefined;
+    return allocatedSerialItems.find(
+      (entry) =>
+        entry.rowNo === selectedSerialItem.RowNo &&
+        entry.itemCode === selectedSerialItem.ItemCode &&
+        entry.whsCode === selectedSerialItem.WhsCode
+    );
+  }, [allocatedSerialItems, selectedSerialItem]);
+
+  const isSelectedLineUpdated = useMemo(() => {
+    if (!selectedItemStoredAllocation) return false;
+    const storedSerials = selectedItemStoredAllocation.serialNumbers.map(
+      (serial) => serial.DistNumber
+    );
+    const sameSerials =
+      storedSerials.length === selectedSerialNumbers.length &&
+      storedSerials.every((serial) => selectedSerialNumbers.includes(serial));
+    const sameRequiredQty =
+      selectedItemStoredAllocation.requiredQuantity ===
+      (Number(requiredQuantity) || 0);
+    return sameSerials && sameRequiredQty;
+  }, [selectedItemStoredAllocation, selectedSerialNumbers, requiredQuantity]);
+
   function handleSelectSupplier(supplier: StockSupplier) {
     setSupplierCode(supplier.supplierCode);
     setName(supplier.supplierName);
@@ -751,21 +1185,34 @@ export function StockTransferForm({
       setSupplierSuggestions([]);
       setSupplierDropdownOpen(false);
 
-      notify("Unable to search suppliers.");
+      notify("Unable to search suppliers.", "error");
     } finally {
       setSupplierLoading(false);
     }
   }
+  const filteredSerialNumbers = useMemo(() => {
+    const search = serialNumberSearch.toLowerCase();
 
+    return serialNumberData.filter((item) =>
+      [
+        item.DistNumber,
+        item.ItemCode,
+        item.WhsCode,
+        item.SysNumber,
+      ].some((value) =>
+        String(value ?? "").toLowerCase().includes(search)
+      )
+    );
+  }, [serialNumberData, serialNumberSearch]);
 
   async function handleSelectItem(item: StockItem) {
     if (!fromWarehouse || !toWarehouse) {
-      notify("Please select From Whs and To Whs.");
+      notify("Please select From Whs and To Whs.", "warning");
       return;
     }
 
     if (fromWarehouse === toWarehouse) {
-      notify("Choose different source and destination warehouses.");
+      notify("Choose different source and destination warehouses.", "warning");
       return;
     }
 
@@ -788,17 +1235,19 @@ export function StockTransferForm({
       );
 
       if (!result || result.length === 0) {
-        notify("No item details found.");
+        notify("No item details found.", "warning");
         return;
       }
 
       const newRows: StockTransferRow[] = result.map(
         (detail, index) => ({
-          lineId: Date.now() + index,
+          lineId: index + 1,
           itemCode: detail.Product,
           itemName: detail.Description,
           inStock: Number(detail.InStock) || 0,
           quantity: Number(detail.Quantity) || 0,
+          baseEntry: String(detail.BaseKey ?? ""),
+          baseLine: String(detail.BaseLine ?? ""),
         })
       );
 
@@ -807,12 +1256,185 @@ export function StockTransferForm({
         ...newRows,
       ]);
 
+      setItemCode("");
+      setItemQuery("");
+      setItemSuggestions([]);
+      setItemDropdownOpen(false);
+
       notify("Item details loaded successfully.");
     } catch (error) {
       console.error("Item details error:", error);
-      notify("Unable to load item details.");
+      notify("Unable to load item details.", "error");
     } finally {
       setItemDetailsLoading(false);
+    }
+  }
+
+  async function handleInTransitLookup() {
+    if (!fromWarehouse.trim().toUpperCase().includes("INTRANS")) {
+      return;
+    }
+
+    const docNum = inTransitDocumentNumber.trim();
+    if (!docNum) {
+      notify("Please enter InTransit DocNum.", "warning");
+      return;
+    }
+
+    try {
+      setInTransitLoading(true);
+      const userId = "1";
+      const result = await getDSStockTransferResponse(docNum, userId);
+
+      if (result.status.toLowerCase() !== "success" || !result.header) {
+        setInTransitDocEntry("");
+        notify(result.message || "InTransit details not found.", "error");
+        return;
+      }
+
+      const { header, items } = result;
+
+      setInTransitDocumentNumber(header.docNum || docNum);
+      setInTransitDocEntry(header.docEntry || "");
+      setVehicleNumber(header.vehicleNo || "");
+      setDriverName(header.driverName || "");
+      setMobileNumber(header.mobileNo || "");
+      setLicenseNumber(header.licenseNo || "");
+      setModeOfTransport(header.modeofTransp || "");
+
+      const loadedRows: StockTransferRow[] = items.map((item, index) => ({
+        lineId: Number(item.lineId) || index + 1,
+        itemCode: item.itemCode,
+        itemName: item.description,
+        inStock: Number(item.inStock) || 0,
+        quantity: Number(item.quantity) || 0,
+        baseEntry: item.baseKey || header.docEntry || "",
+        baseLine: item.baseLine ?? "",
+      }));
+
+      setRows(loadedRows);
+      allocatedSerialItemsRef.current = [];
+      setAllocatedSerialItems([]);
+
+      notify(result.message || "InTransit Details Fetched");
+    } catch (error) {
+      console.error("DSStockTransferResponse error:", error);
+      setInTransitDocEntry("");
+      notify(
+        error instanceof Error
+          ? error.message
+          : "Unable to fetch InTransit details.",
+        "error"
+      );
+    } finally {
+      setInTransitLoading(false);
+    }
+  }
+
+  function enterFindMode() {
+    resetFormFields();
+    setScreenMode("find");
+    setFromWarehouse("");
+    setToWarehouse("");
+    setPostingDate("");
+    setDocumentDate("");
+    setModeOfTransport("");
+    requestAnimationFrame(() => {
+      const docInput = document.getElementById("st-doc-no");
+      if (docInput instanceof HTMLInputElement) {
+        docInput.focus();
+      }
+    });
+  }
+
+  async function handleFindPopup() {
+    if (screenMode !== "find") {
+      return;
+    }
+
+    try {
+      setFindLoading(true);
+      const userId = "1";
+      const items = await findStockTransferPopup(serialNumber, userId);
+      setFindResults(items);
+      setFindSearchQuery("");
+      setSelectedFindDocEntry(items[0]?.docEntry ?? "");
+      setFindPopupOpen(true);
+    } catch (error) {
+      console.error("FindPoup error:", error);
+      notify(
+        error instanceof Error
+          ? error.message
+          : "Unable to load stock transfer list.",
+        "error"
+      );
+    } finally {
+      setFindLoading(false);
+    }
+  }
+
+  async function handleConfirmFindSelection(targetDocEntry?: string) {
+    const docEntry = (targetDocEntry ?? selectedFindDocEntry).trim();
+    if (!docEntry) {
+      notify("Please select a stock transfer row.", "error");
+      return;
+    }
+
+    try {
+      setFindResponseLoading(true);
+      const result = await getFindStockTransferResponse(docEntry);
+
+      if (result.status.toLowerCase() !== "success" || !result.header) {
+        notify(result.message || "Stock transfer details not found.", "error");
+        return;
+      }
+
+      const { header, items } = result;
+
+      setFoundDocEntry(header.docEntry || docEntry);
+      setSupplierCode(header.cardCode || "");
+      setName(header.cardName || "");
+      setSerialNumber(header.docNum || "");
+      setPostingDate(formatApiDateForInput(header.docDate, currentDate));
+      setDocumentDate(
+        formatApiDateForInput(header.dueDate || header.docDate, currentDate)
+      );
+      setRemarks(header.comments || "");
+      setFromWarehouse(header.fromWarehouse || "");
+      setToWarehouse(header.toWarehouse || "");
+      setVehicleNumber(header.vehicleNo || "");
+      setDriverName(header.driverName || "");
+      setMobileNumber(header.mobileNo || "");
+      setLicenseNumber(header.licenseNo || "");
+      setModeOfTransport(header.modeofTransp || "");
+      setInTransitDocumentNumber("");
+      setInTransitDocEntry("");
+
+      const loadedRows: StockTransferRow[] = items.map((item, index) => ({
+        lineId: Number(item.lineId) || index + 1,
+        itemCode: item.itemCode,
+        itemName: item.description,
+        inStock: Number(item.inStock) || 0,
+        quantity: Number(item.quantity) || 0,
+        baseEntry: item.baseKey || header.docEntry || "",
+        baseLine: item.baseLine ?? "",
+      }));
+
+      setRows(loadedRows);
+      allocatedSerialItemsRef.current = [];
+      setAllocatedSerialItems([]);
+      setFindPopupOpen(false);
+      setScreenMode("view");
+    } catch (error) {
+      console.error("FindStockTransferResponse error:", error);
+      notify(
+        error instanceof Error
+          ? error.message
+          : "Unable to load stock transfer details.",
+        "error"
+      );
+    } finally {
+      setFindResponseLoading(false);
     }
   }
 
@@ -836,639 +1458,1449 @@ export function StockTransferForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (screenMode !== "add") {
+      return;
+    }
     if (fromWarehouse === toWarehouse) {
-      notify("Choose different source and destination warehouses.");
+      notify("Choose different source and destination warehouses.", "warning");
       return;
     }
     if (!rows.length || rows.some((row) =>
       !row.itemCode.trim() || !row.itemName.trim() ||
       !Number.isFinite(row.quantity) || row.quantity <= 0,
     )) {
-      notify("Add at least one item and check each transfer quantity.");
+      notify("Add at least one item and check each transfer quantity.", "warning");
       return;
     }
     if (!postingDate || !documentDate) {
-      notify("Choose valid posting and document dates.");
+      notify("Choose valid posting and document dates.", "warning");
       return;
     }
 
-    const stockTransfer: StockTransferDetails = {
-      supplierCode: supplierCode.trim(),
-      name: name.trim(),
-      fromWarehouse,
-      toWarehouse,
-      inTransitDocumentNumber: inTransitDocumentNumber.trim(),
-      postingDate,
-      documentDate,
-      serialNumber: serialNumber.trim(),
-      rows,
-      modeOfTransport,
-      mobileNumber: mobileNumber.trim(),
-      licenseNumber: licenseNumber.trim(),
-      vehicleNumber: vehicleNumber.trim(),
-      driverName: driverName.trim(),
-      remarks: remarks.trim(),
-    };
-
     setSaving(true);
     try {
-      await onSave({
-        party: name.trim() || `${fromWarehouse} → ${toWarehouse}`,
-        amount: totalQuantity,
-        date: postingDate,
-        reference: inTransitDocumentNumber.trim() || serialNumber.trim() || "Stock Transfer",
-        details: `${rows.length} item${rows.length === 1 ? "" : "s"} · ${totalQuantity} units`,
-        stockTransfer,
+      const usedAllocationIndices = new Set<number>();
+
+      const userId = "1";
+      const matchedLines = rows.map((row, index) => {
+        const lineNumber = index + 1;
+
+        let allocationIndex = allocatedSerialItems.findIndex(
+          (entry, entryIdx) =>
+            !usedAllocationIndices.has(entryIdx) &&
+            entry.itemCode === row.itemCode &&
+            (entry.rowNo === lineNumber || Number(entry.lineNo) === lineNumber)
+        );
+
+        if (allocationIndex === -1) {
+          allocationIndex = allocatedSerialItems.findIndex(
+            (entry, entryIdx) =>
+              !usedAllocationIndices.has(entryIdx) &&
+              entry.itemCode === row.itemCode &&
+              (entry.rowNo === index || Number(entry.lineNo) === index)
+          );
+        }
+
+        if (allocationIndex === -1) {
+          allocationIndex = allocatedSerialItems.findIndex(
+            (entry, entryIdx) =>
+              !usedAllocationIndices.has(entryIdx) &&
+              entry.itemCode === row.itemCode
+          );
+        }
+
+        if (allocationIndex !== -1) {
+          usedAllocationIndices.add(allocationIndex);
+        }
+
+        return {
+          row,
+          matchedAllocation:
+            allocationIndex !== -1
+              ? allocatedSerialItems[allocationIndex]
+              : undefined,
+        };
       });
+
+      const StockTransferLines = await Promise.all(
+        matchedLines.map(async ({ row, matchedAllocation }) => {
+          const batchNumbers = await getStockTransferBatchDetails({
+            FromWhs: fromWarehouse,
+            InTransNo: inTransitDocumentNumber.trim(),
+            BaseEntry: String(row.baseEntry ?? ""),
+            BaseLineId: String(row.baseLine ?? ""),
+            ItemCode: row.itemCode,
+            Quantity: Number(row.quantity),
+          });
+
+          return {
+            ItemCode: row.itemCode,
+            Quantity: String(row.quantity),
+            WarehouseCode: toWarehouse,
+            FromWarehouseCode: fromWarehouse,
+            U_DRtnDate: null,
+            U_DStkLine: null,
+            U_SerialNo: null,
+            BatchNumbers: batchNumbers,
+            SerialNumbers: (matchedAllocation?.serialNumbers ?? []).map(
+              (serial) => ({
+                InternalSerialNumber: String(serial.DistNumber ?? ""),
+                ManufacturerSerialNumber: String(serial.SysNumber ?? ""),
+                Quantity: "1",
+              })
+            ),
+          };
+        })
+      );
+
+      const { userName, password } = getAuthCredentials();
+
+      const payload: StockTransferSavePayload = {
+        CardCode: supplierCode.trim() || null,
+        CardName: name.trim() || null,
+        DocDate: postingDate,
+        FromWarehouse: fromWarehouse,
+        ToWarehouse: toWarehouse,
+        Comments: remarks.trim() || null,
+        U_IWizard: "Y",
+        U_VehilceNo: vehicleNumber.trim() || null,
+        U_DriverName: driverName.trim() || null,
+        U_LRM: licenseNumber.trim() || null,
+        U_mobno: mobileNumber.trim() || null,
+        U_MOT: modeOfTransport.trim() || null,
+        U_OWTRDE: inTransitDocEntry || inTransitDocumentNumber.trim() || null,
+        U_InvDN: null,
+        U_InvDE: null,
+        TaxDate: documentDate,
+        userId: userId,
+        // userName: userName ||"manager",
+        // password: password || "Gain@916",
+        userName: "manager",
+        password: "Gain@916",
+        Series: "",
+        StockTransferLines,
+      };
+
+      const result = await saveStockTransfer(payload);
+      notify(result.message || "Stock transfer saved successfully.");
+      resetFormFields();
+    } catch (error) {
+      console.error("Stock transfer save error:", error);
+      notify(
+        error instanceof Error ? error.message : "Unable to save stock transfer.",
+        "error"
+      );
     } finally {
       setSaving(false);
     }
   }
 
+  const isFindOrViewMode = screenMode !== "add";
+  const areFieldsDisabled = screenMode !== "add";
+
+  const filteredFindResults = useMemo(() => {
+    const query = findSearchQuery.trim().toLowerCase();
+    if (!query) return findResults;
+    return findResults.filter((item) =>
+      [
+        item.docEntry,
+        item.docNum,
+        item.docDate,
+        item.fromWhs,
+        item.toWhs,
+        item.seriesName,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query)
+    );
+  }, [findResults, findSearchQuery]);
+
+  const hasTransportDetails = Boolean(
+    modeOfTransport.trim() ||
+    vehicleNumber.trim() ||
+    driverName.trim() ||
+    mobileNumber.trim() ||
+    licenseNumber.trim() ||
+    remarks.trim()
+  );
+
   return (
     <form noValidate className="grpo-form stock-transfer-form" onSubmit={submit}>
       <FormTabs>
-        <section className="grpo-section">
-          <h3>Transfer and document details</h3>
-          <div className="stock-transfer-fields">
-            <div className="stock-transfer-supplier">
+        <div className="st-hero-bar">
+          <div className="st-route-summary">
+            <span className="st-route-label">Route</span>
+            <span className="st-route-chip">{fromWarehouse || "From Whs"}</span>
+            <span className="st-route-arrow" aria-hidden="true">
+              <Icon name="arrow-right" size={13} />
+            </span>
+            <span className="st-route-chip">{toWarehouse || "To Whs"}</span>
+            {(supplierCode || name) && (
+              <span className="st-supplier-chip" title={name || supplierCode}>
+                {[supplierCode, name].filter(Boolean).join(" · ")}
+              </span>
+            )}
+          </div>
 
-              {/* Supplier Code */}
-              <div className="form-field supplier-search-field">
-                <label htmlFor="supplier-code">
-                  Supplier code
-                </label>
+          <div className="st-hero-metrics">
+            <span className="st-metric-pill">
+              <span>Items</span>
+              <strong>{rows.length}</strong>
+            </span>
+            <span className="st-metric-pill is-accent">
+              <span>Total Qty</span>
+              <strong>{totalQuantity}</strong>
+            </span>
+            <Button
+              type="button"
+              variant="primary"
+              className={`st-hero-search-btn${isFindOrViewMode ? " is-active" : ""}`}
+              onClick={enterFindMode}
+            >
+              <Icon name="search" size={13} /> Search
+            </Button>
+          </div>
+        </div>
 
-                <Input
-                  id="supplier-code"
-                  value={supplierCode}
+        <div className="st-main-split">
+          <section className="st-card st-items-card">
+            <div className="st-card-header">
+              <div className="st-card-title-wrap">
+                <span className="st-card-icon">
+                  <Icon name="grid" size={17} />
+                </span>
+                <div>
+                  <h3>Transfer items</h3>
+                </div>
+              </div>
+              <div className="st-card-badges">
+                <span className="st-metric-pill">
+                  <span>Lines</span>
+                  <strong>{rows.length}</strong>
+                </span>
+                <span className="st-metric-pill is-accent">
+                  <span>Total Qty</span>
+                  <strong>{totalQuantity}</strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="st-item-toolbar">
+              <label className="form-field st-field st-inline-field">
+                <span>Choose Type</span>
+                <Select
+                  value={type}
+                  disabled={areFieldsDisabled}
                   onChange={(event) => {
-                    const value = event.target.value;
+                    setType(event.target.value);
 
-                    setSupplierCode(value);
-                    setName("");
-
-                    setSupplierSearchType("code");
-
-                    handleSupplierSearch(value, "code");
+                    setItemQuery("");
+                    setItemCode("");
+                    setItemSuggestions([]);
+                    setItemDropdownOpen(false);
                   }}
-                  onFocus={() => {
-                    if (supplierSuggestions.length > 0) {
-                      setSupplierDropdownOpen(true);
+                >
+                  <option value="Item">Item</option>
+                  <option value="BarCode">BarCode</option>
+                </Select>
+              </label>
+
+              <div className="form-field st-field st-inline-field st-autocomplete">
+                <label htmlFor="stock-item-search">Find Item</label>
+                <div
+                  className={`st-input-wrap${itemSearchLoading || itemDetailsLoading ? " has-status" : ""
+                    }`}
+                >
+                  <span className="st-input-icon" aria-hidden="true">
+                    <Icon name="search" size={14} />
+                  </span>
+                  <Input
+                    id="stock-item-search"
+                    value={itemQuery}
+                    disabled={areFieldsDisabled}
+                    onChange={(event) => {
+                      setItemQuery(event.target.value);
+                      setItemCode("");
+                    }}
+                    onFocus={() => {
+                      if (itemSuggestions.length > 0) {
+                        setItemDropdownOpen(true);
+                      }
+                    }}
+                    onBlur={() => setItemDropdownOpen(false)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        setItemDropdownOpen(false);
+                      }
+                    }}
+                    placeholder="Search item code or name"
+                    autoComplete="off"
+                  />
+                  {(itemSearchLoading || itemDetailsLoading) && (
+                    <span className="st-input-status">
+                      {itemDetailsLoading ? "Adding..." : "Searching..."}
+                    </span>
+                  )}
+                </div>
+
+                {itemDropdownOpen && itemSuggestions.length > 0 && (
+                  <div
+                    className="st-dropdown st-dropdown-wide"
+                    role="listbox"
+                    aria-label="Item suggestions"
+                  >
+                    <div className="st-dropdown-header" aria-hidden="true">
+                      <span>Matching items</span>
+                      <span className="st-dropdown-count">{itemSuggestions.length}</span>
+                    </div>
+                    {itemSuggestions.map((item) => (
+                      <button
+                        key={item.code}
+                        type="button"
+                        role="option"
+                        aria-selected={itemCode === item.code}
+                        className="st-dropdown-option"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => handleSelectItem(item)}
+                      >
+                        <span className="st-dropdown-code">{item.code}</span>
+                        <span className="st-dropdown-name">{item.desc}</span>
+                        <Icon name="plus" size={14} />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="st-table-wrap">
+              <table className={`st-table${isFindOrViewMode ? " is-find-view" : ""}`}>
+                <thead>
+                  <tr>
+                    {!isFindOrViewMode && <th>Delete</th>}
+                    <th>Line ID</th>
+                    <th>{isFindOrViewMode ? "Product code" : "Item code"}</th>
+                    <th>Item name</th>
+                    {!isFindOrViewMode && <th>In Stock</th>}
+                    <th>Quantity</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.lineId}>
+                      {!isFindOrViewMode && (
+                        <td>
+                          <Button
+                            variant="plain"
+                            className="st-remove-btn"
+                            aria-label={`Delete transfer item ${row.itemName}`}
+                            disabled={areFieldsDisabled}
+                            onClick={() => {
+                              setRows((current) =>
+                                current.filter((item) => item.lineId !== row.lineId)
+                              );
+                              const remaining = allocatedSerialItemsRef.current.filter(
+                                (entry) => entry.itemCode !== row.itemCode
+                              );
+                              allocatedSerialItemsRef.current = remaining;
+                              setAllocatedSerialItems(remaining);
+                            }}
+                          >
+                            <Icon name="close" size={15} />
+                          </Button>
+                        </td>
+                      )}
+
+                      <td>
+                        <span className="st-line-badge">{row.lineId}</span>
+                      </td>
+                      <td>
+                        <span className="st-code-pill">{row.itemCode}</span>
+                      </td>
+                      <td>{row.itemName}</td>
+                      {!isFindOrViewMode && (
+                        <td>
+                          <span
+                            className={`st-stock-pill${(Number(row.inStock) || 0) <= 0 ? " is-low" : ""
+                              }`}
+                          >
+                            {row.inStock}
+                          </span>
+                        </td>
+                      )}
+
+                      <td>
+                        <Input
+                          type="number"
+                          min="0.01"
+                          className="st-qty-input"
+                          value={row.quantity}
+                          disabled={areFieldsDisabled}
+                          onChange={(event) =>
+                            setRows((current) =>
+                              current.map((item) =>
+                                item.lineId === row.lineId
+                                  ? {
+                                    ...item,
+                                    quantity: Number(event.target.value) || 0,
+                                  }
+                                  : item
+                              )
+                            )
+                          }
+                        />
+                      </td>
+                    </tr>
+                  ))}
+
+                  {!rows.length && (
+                    <tr>
+                      <td colSpan={isFindOrViewMode ? 4 : 6} className="st-empty-cell">
+                        <div className="st-empty-inner">
+                          <span className="st-empty-icon">
+                            <Icon name="package" size={18} />
+                          </span>
+                          <span>
+                            {isFindOrViewMode
+                              ? "Click Search / Find to load stock transfer items."
+                              : "Search and select an item to load item details."}
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="st-card st-details-card">
+            <div className="st-card-header">
+              <div className="st-card-title-wrap">
+                <span className="st-card-icon">
+                  <Icon name="package" size={17} />
+                </span>
+                <div>
+                  <h3>Transfer and document details</h3>
+
+                </div>
+              </div>
+
+            </div>
+
+            <div className="stock-transfer-fields">
+
+              <div className="form-field st-field st-field-full">
+                <label htmlFor="st-doc-no">Document no.</label>
+                <div className="st-serial-group">
+                  <Input
+                    id="st-doc-no"
+                    value={serialNumber}
+                    readOnly={screenMode !== "find"}
+                    disabled={screenMode === "view"}
+                    placeholder={
+                      screenMode === "find" ? "Enter DocNum" : "Generated on save"
                     }
-                  }}
-                  maxLength={50}
-                  placeholder="Search supplier code"
-                />
+                    onChange={(event) => setSerialNumber(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && screenMode === "find") {
+                        event.preventDefault();
+                        handleFindPopup();
+                      }
+                    }}
+                  />
+
+                  <Button
+                    type="button"
+                    variant="primary"
+                    onClick={handleFindPopup}
+                    disabled={screenMode !== "find" || findLoading}
+                  >
+                    <Icon name="search" size={13} />{" "}
+                    {findLoading ? "Finding..." : "Find"}
+                  </Button>
+                </div>
+              </div>
+              {/* Supplier Code */}
+              <div className="form-field st-field st-autocomplete">
+                <label htmlFor="supplier-code">Supplier code</label>
+                <div
+                  className={`st-input-wrap${supplierLoading && supplierSearchType === "code" ? " has-status" : ""
+                    }`}
+                >
+                  <span className="st-input-icon" aria-hidden="true">
+                    <Icon name="search" size={14} />
+                  </span>
+                  <Input
+                    id="supplier-code"
+                    value={supplierCode}
+                    disabled={areFieldsDisabled}
+                    autoComplete="off"
+                    onChange={(event) => {
+                      const value = event.target.value;
+
+                      setSupplierCode(value);
+                      setName("");
+
+                      setSupplierSearchType("code");
+
+                      handleSupplierSearch(value, "code");
+                    }}
+                    onFocus={() => {
+                      if (supplierSuggestions.length > 0) {
+                        setSupplierDropdownOpen(true);
+                      }
+                    }}
+                    onBlur={() => setSupplierDropdownOpen(false)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        setSupplierDropdownOpen(false);
+                      }
+                    }}
+                    maxLength={50}
+                    placeholder="Search supplier code"
+                  />
+                  {supplierLoading && supplierSearchType === "code" && (
+                    <span className="st-input-status">Searching...</span>
+                  )}
+                </div>
 
                 {supplierSearchType === "code" &&
                   supplierDropdownOpen &&
                   supplierSuggestions.length > 0 && (
-                    <div className="supplier-suggestion-list">
-
+                    <div className="st-dropdown" role="listbox" aria-label="Supplier code suggestions">
+                      <div className="st-dropdown-header" aria-hidden="true">
+                        <span>Matching suppliers</span>
+                        <span className="st-dropdown-count">{supplierSuggestions.length}</span>
+                      </div>
                       {supplierSuggestions.map((supplier) => (
                         <button
                           key={supplier.supplierCode}
                           type="button"
-                          className="supplier-suggestion-item"
-                          onClick={() =>
-                            handleSelectSupplier(supplier)
-                          }
+                          role="option"
+                          aria-selected={supplierCode === supplier.supplierCode}
+                          className="st-dropdown-option"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => handleSelectSupplier(supplier)}
                         >
-                          <strong>{supplier.supplierCode}</strong>
-
-                          <span>{supplier.supplierName}</span>
+                          <span className="st-dropdown-code">{supplier.supplierCode}</span>
+                          <span className="st-dropdown-name">{supplier.supplierName}</span>
+                          <Icon name="chevron-right" size={14} />
                         </button>
                       ))}
-
                     </div>
                   )}
               </div>
 
               {/* Supplier Name */}
-              <div className="form-field supplier-search-field">
-                <label htmlFor="supplier-name">
-                  Supplier name
-                </label>
 
-                <Input
-                  id="supplier-name"
-                  value={name}
-                  onChange={(event) => {
-                    const value = event.target.value;
 
-                    setName(value);
-                    setSupplierCode("");
+              <div className="form-field st-field st-autocomplete">
+                <label htmlFor="supplier-name">Supplier name</label>
+                <div
+                  className={`st-input-wrap${supplierLoading && supplierSearchType === "name" ? " has-status" : ""
+                    }`}
+                >
+                  <span className="st-input-icon" aria-hidden="true">
+                    <Icon name="search" size={14} />
+                  </span>
+                  <Input
+                    id="supplier-name"
+                    value={name}
+                    disabled={areFieldsDisabled}
+                    autoComplete="off"
+                    onChange={(event) => {
+                      const value = event.target.value;
 
-                    setSupplierSearchType("name");
+                      setName(value);
+                      setSupplierCode("");
 
-                    handleSupplierSearch(value, "name");
-                  }}
-                  onFocus={() => {
-                    if (supplierSuggestions.length > 0) {
-                      setSupplierDropdownOpen(true);
-                    }
-                  }}
-                  maxLength={100}
-                  placeholder="Search supplier name"
-                />
+                      setSupplierSearchType("name");
+
+                      handleSupplierSearch(value, "name");
+                    }}
+                    onFocus={() => {
+                      if (supplierSuggestions.length > 0) {
+                        setSupplierDropdownOpen(true);
+                      }
+                    }}
+                    onBlur={() => setSupplierDropdownOpen(false)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        setSupplierDropdownOpen(false);
+                      }
+                    }}
+                    maxLength={100}
+                    placeholder="Search supplier name"
+                  />
+                  {supplierLoading && supplierSearchType === "name" && (
+                    <span className="st-input-status">Searching...</span>
+                  )}
+                </div>
 
                 {supplierSearchType === "name" &&
                   supplierDropdownOpen &&
                   supplierSuggestions.length > 0 && (
-                    <div className="supplier-suggestion-list">
-
+                    <div className="st-dropdown st-dropdown-right" role="listbox" aria-label="Supplier name suggestions">
+                      <div className="st-dropdown-header" aria-hidden="true">
+                        <span>Matching suppliers</span>
+                        <span className="st-dropdown-count">{supplierSuggestions.length}</span>
+                      </div>
                       {supplierSuggestions.map((supplier) => (
                         <button
                           key={supplier.supplierCode}
                           type="button"
-                          className="supplier-suggestion-item"
-                          onClick={() =>
-                            handleSelectSupplier(supplier)
-                          }
+                          role="option"
+                          aria-selected={name === supplier.supplierName}
+                          className="st-dropdown-option"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => handleSelectSupplier(supplier)}
                         >
-                          <strong>{supplier.supplierCode}</strong>
-
-                          <span>{supplier.supplierName}</span>
+                          <span className="st-dropdown-code">{supplier.supplierCode}</span>
+                          <span className="st-dropdown-name">{supplier.supplierName}</span>
+                          <Icon name="chevron-right" size={14} />
                         </button>
                       ))}
-
                     </div>
                   )}
               </div>
 
-              {supplierLoading && (
-                <div className="supplier-loading">
-                  Searching suppliers...
-                </div>
-              )}
-
-            </div>
-            <div className="stock-transfer-serial">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={createSerial}
-              >
-                Serial
-              </Button>
-            </div>
-            <label className="form-field">
-              <span>From Whs</span>
-
-              <Select
-                value={fromWarehouse}
-                onChange={(event) => setFromWarehouse(event.target.value)}
-                disabled={warehouseLoading}
-              >
-                <option value="">
-                  {warehouseLoading ? "Loading..." : "Select Warehouse"}
-                </option>
-
-                {warehouses.map((warehouse) => (
-                  <option
-                    key={warehouse.whsCode}
-                    value={warehouse.whsCode}
-                  >
-                    {warehouse.whsCode}
+              <label className="form-field st-field">
+                <span>From Whs</span>
+                <Select
+                  value={fromWarehouse}
+                  onChange={(event) => {
+                    setFromWarehouse(event.target.value);
+                    setInTransitDocEntry("");
+                    allocatedSerialItemsRef.current = [];
+                    setAllocatedSerialItems([]);
+                  }}
+                  disabled={warehouseLoading || areFieldsDisabled}
+                >
+                  <option value="">
+                    {warehouseLoading ? "Loading..." : "Select Warehouse"}
                   </option>
-                ))}
-              </Select>
-            </label>
-            <label className="form-field">
-              <span>To Whs</span>
-
-              <Select
-                value={toWarehouse}
-                onChange={(event) => setToWarehouse(event.target.value)}
-                disabled={warehouseLoading}
-              >
-                <option value="">
-                  {warehouseLoading ? "Loading..." : "Select Warehouse"}
-                </option>
-
-                {warehouses.map((warehouse) => (
-                  <option
-                    key={warehouse.whsCode}
-                    value={warehouse.whsCode}
-                  >
-                    {warehouse.whsCode}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <label className="form-field"><span>InTransit DocNum</span><Input value={inTransitDocumentNumber} onChange={(event) => setInTransitDocumentNumber(event.target.value)} maxLength={100} /></label>
-            <label className="form-field"><span>Document no.</span><Input value={serialNumber || "Generated on save"} readOnly /></label>
-            <label className="form-field"><span>Posting date</span><Input type="date" value={postingDate} onChange={(event) => setPostingDate(event.target.value)} required /></label>
-            <label className="form-field"><span>Document date</span><Input type="date" value={documentDate} onChange={(event) => setDocumentDate(event.target.value)} required /></label>
-          </div>
-        </section>
-
-        <section className="grpo-section">
-          <div className="grpo-item-entry stock-transfer-item-entry">
-            <label className="form-field">
-              <span>Choose Type</span>
-
-              <Select
-                value={type}
-                onChange={(event) => {
-                  setType(event.target.value);
-
-                  setItemQuery("");
-                  setItemCode("");
-                  setItemSuggestions([]);
-                  setItemDropdownOpen(false);
-                }}
-              >
-                <option value="Item">Item</option>
-                <option value="BarCode">BarCode</option>
-              </Select>
-            </label>
-            <div className="form-field supplier-search-field">
-              <label htmlFor="stock-item-search">
-                Find Item
+                  {fromWarehouse &&
+                    !warehouses.some((w) => w.whsCode === fromWarehouse) && (
+                      <option value={fromWarehouse}>{fromWarehouse}</option>
+                    )}
+                  {warehouses.map((warehouse) => (
+                    <option key={warehouse.whsCode} value={warehouse.whsCode}>
+                      {warehouse.whsCode}
+                    </option>
+                  ))}
+                </Select>
               </label>
 
-              <Input
-                id="stock-item-search"
-                value={itemQuery}
-                onChange={(event) => {
-                  setItemQuery(event.target.value);
-                  setItemCode("");
-                }}
-                placeholder="Search item code or name"
-                autoComplete="off"
-              />
-
-              {itemSearchLoading && (
-                <div className="supplier-loading">
-                  Searching items...
-                </div>
-              )}
-
-              {itemDropdownOpen && itemSuggestions.length > 0 && (
-                <div className="supplier-suggestion-list">
-                  {itemSuggestions.map((item) => (
-                    <button
-                      key={item.code}
-                      type="button"
-                      className="supplier-suggestion-item"
-                      onClick={() => handleSelectItem(item)}
-                    >
-
-                      <span>{item.desc}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {itemDetailsLoading && (
-              <div className="supplier-loading">
-                Loading item details...
-              </div>
-            )}
-          </div>
-          <div className="grpo-table-scroll">
-            <table className="grpo-table stock-transfer-table">
-              <thead>
-                <tr>
-                  <th>Delete</th>
-                  <th>Line ID</th>
-                  <th>Item code</th>
-                  <th>Item name</th>
-                  <th>In Stock</th>
-                  <th>Quantity</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.lineId}>
-                    <td>
-                      <Button
-                        variant="plain"
-                        onClick={() =>
-                          setRows((current) =>
-                            current.filter(
-                              (item) => item.lineId !== row.lineId
-                            )
-                          )
-                        }
-                      >
-                        <Icon name="close" size={15} />
-                      </Button>
-                    </td>
-
-                    <td>{row.lineId}</td>
-                    <td>{row.itemCode}</td>
-                    <td>{row.itemName}</td>
-                    <td>{row.inStock}</td>
-
-                    <td>
-                      <Input
-                        type="number"
-                        min="0.01"
-                        value={row.quantity}
-                        onChange={(event) =>
-                          setRows((current) =>
-                            current.map((item) =>
-                              item.lineId === row.lineId
-                                ? {
-                                  ...item,
-                                  quantity: Number(event.target.value) || 0,
-                                }
-                                : item
-                            )
-                          )
-                        }
-                      />
-                    </td>
-                  </tr>
-                ))}
-
-                {!rows.length && (
-                  <tr>
-                    <td colSpan={5} className="grpo-empty-row">
-                      Search and select an item to load item details.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <div className="stock-transfer-transport">
-          <label className="form-field"><span>Remarks</span><textarea value={remarks} onChange={(event) => setRemarks(event.target.value)} rows={3} maxLength={500} /></label>
-
-          <label className="form-field">
-            <span>Mode of transport</span>
-
-            <Select
-              value={modeOfTransport}
-              onChange={(event) => setModeOfTransport(event.target.value)}
-              disabled={modeOfTransportLoading}
-            >
-              <option value="">
-                {modeOfTransportLoading ? "Loading..." : "Select Mode of Transport"}
-              </option>
-
-              {modeOfTransportoptions.map((mode) => (
-                <option
-                  key={mode.mode}
-                  value={mode.mode}
+              <label className="form-field st-field">
+                <span>To Whs</span>
+                <Select
+                  value={toWarehouse}
+                  onChange={(event) => setToWarehouse(event.target.value)}
+                  disabled={warehouseLoading || areFieldsDisabled}
                 >
-                  {mode.mode}
-                </option>
-              ))}
-            </Select>
-          </label>
+                  <option value="">
+                    {warehouseLoading ? "Loading..." : "Select Warehouse"}
+                  </option>
+                  {toWarehouse &&
+                    !warehouses.some((w) => w.whsCode === toWarehouse) && (
+                      <option value={toWarehouse}>{toWarehouse}</option>
+                    )}
+                  {warehouses.map((warehouse) => (
+                    <option key={warehouse.whsCode} value={warehouse.whsCode}>
+                      {warehouse.whsCode}
+                    </option>
+                  ))}
+                </Select>
+              </label>
 
+              <label className="form-field st-field">
+                <span>Posting date</span>
+                <Input
+                  type="date"
+                  value={postingDate}
+                  disabled={areFieldsDisabled}
+                  onChange={(event) => setPostingDate(event.target.value)}
+                  required
+                />
+              </label>
 
-          <label className="form-field"><span>Mobile no.</span><Input value={mobileNumber} onChange={(event) => setMobileNumber(event.target.value)} maxLength={30} /></label>
-          <label className="form-field"><span>License no.</span><Input value={licenseNumber} onChange={(event) => setLicenseNumber(event.target.value)} maxLength={50} /></label>
-          <label className="form-field"><span>Vehicle no.</span><Input value={vehicleNumber} onChange={(event) => setVehicleNumber(event.target.value)} maxLength={30} /></label>
-          <label className="form-field"><span>Driver name</span><Input value={driverName} onChange={(event) => setDriverName(event.target.value)} maxLength={100} /></label>
-        </div>
+              <label className="form-field st-field">
+                <span>Document date</span>
+                <Input
+                  type="date"
+                  value={documentDate}
+                  disabled={areFieldsDisabled}
+                  onChange={(event) => setDocumentDate(event.target.value)}
+                  required
+                />
+              </label>
 
-        <div className="grpo-actions stock-transfer-actions">
-          <label className="form-field"><span>Search stock transfer</span><Input value={searchNumber} onChange={(event) => setSearchNumber(event.target.value)} placeholder="ST-20261013-001" /></label>
-          <Button type="button" variant="secondary" onClick={searchTransfer}><Icon name="search" size={15} /> Search</Button>
-          <Button type="button" variant="secondary" onClick={() => window.print()}><Icon name="receipt" size={15} /> Print</Button>
-        </div>
-        <div className="modal-actions">
-          <Button variant="secondary" onClick={onCancel}>Cancel</Button>
-          <Button type="submit" disabled={saving}><Icon name="check" size={16} /> {saving ? "Saving..." : "Add Stock Transfer"}</Button>
-        </div>
-
-        {/* Serial Popup */}
-        {serialPopupOpen && (
-          <div className="serial-popup-overlay">
-            <div className="serial-popup">
-
-              <div className="serial-popup-header">
-                <h3>Serial Selection</h3>
-
+              <label className="form-field st-field st-field-full">
+                <span>InTransit DocNum</span>
+                <div className={`st-input-wrap no-icon${inTransitLoading ? " has-status" : ""}`}>
+                  <Input
+                    value={inTransitDocumentNumber}
+                    disabled={areFieldsDisabled}
+                    onChange={(event) => {
+                      setInTransitDocumentNumber(event.target.value);
+                      setInTransitDocEntry("");
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        if (fromWarehouse.trim().toUpperCase().includes("INTRANS")) {
+                          handleInTransitLookup();
+                        }
+                      }
+                    }}
+                    maxLength={100}
+                    placeholder={
+                      fromWarehouse.trim().toUpperCase().includes("INTRANS")
+                        ? "Enter DocNum & press Enter"
+                        : "Enter transit document no."
+                    }
+                  />
+                  {inTransitLoading && (
+                    <span className="st-input-status">Fetching...</span>
+                  )}
+                </div>
+              </label>
+              <div className="form-field st-field st-field-full">
                 <Button
                   type="button"
-                  variant="plain"
-                  onClick={() => setSerialPopupOpen(false)}
+                  variant="primary"
+                  className="st-serial-btn st-panel-primary-btn"
+                  onClick={createSerial}
+                  disabled={serialGridLoading || areFieldsDisabled}
                 >
-                  <Icon name="close" size={18} />
+                  <Icon name="grid" size={14} />
+                  {serialGridLoading
+                    ? "Loading..."
+                    : allocatedSerialItems.length > 0
+                      ? `Serial (${allocatedSerialItems.length})`
+                      : "Serial"}
                 </Button>
               </div>
 
-              <div className="serial-popup-content">
+              <div className="form-field st-field st-field-full">
+                <Button
+                  type="button"
+                  variant="primary"
+                  className={`st-transport-trigger st-panel-primary-btn${hasTransportDetails ? " has-values" : ""}`}
+                  onClick={() => setTransportPopupOpen(true)}
+                >
+                  <Icon name="clipboard" size={14} />
+                  <span>Transport &amp; remarks</span>
+                  {hasTransportDetails && (
+                    <span className="st-trigger-dot" aria-hidden="true" />
+                  )}
+                </Button>
+              </div>
+            </div>
+          </section>
+        </div>
 
-                {/* GRID 1 */}
-                <div className="serial-grid-section">
 
-                  <h4>Grid 1 - Stock Transfer</h4>
+        <div className="modal-actions st-modal-actions">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={isFindOrViewMode ? resetFormFields : onCancel}
+          >
+            Cancel
+          </Button>
+          {isFindOrViewMode ? (
+            <Button
+              type="button"
+              disabled={screenMode !== "view" || !foundDocEntry || findResponseLoading}
+              onClick={() => window.print()}
+            >
+              <Icon name="receipt" size={16} /> Print
+            </Button>
+          ) : (
+            <Button type="submit" disabled={saving}>
+              <Icon name="check" size={16} />{" "}
+              {saving ? "Saving..." : "Add Stock Transfer"}
+            </Button>
+          )}
+        </div>
+      </FormTabs>
 
-                  <Input
-                    value={serialSearch1}
-                    onChange={(event) =>
-                      setSerialSearch1(event.target.value)
-                    }
-                    placeholder="Search document no, item code or name"
-                  />
-
-                  <div className="serial-grid-scroll">
-                    <table className="grpo-table">
-
-                      <thead>
-                        <tr>
-                          <th>Select</th>
-                          <th>Document No</th>
-                          <th>Item Code</th>
-                          <th>Item Name</th>
-                          <th>Quantity</th>
-                        </tr>
-                      </thead>
-
-                      <tbody>
-                        {filteredSerialGrid1.map((row) => (
-                          <tr
-                            key={row.id}
-                            onClick={() =>
-                              setSelectedSerial1(row.documentNo)
-                            }
-                            className={
-                              selectedSerial1 === row.documentNo
-                                ? "serial-selected-row"
-                                : ""
-                            }
-                          >
-                            <td>
-                              <input
-                                type="radio"
-                                name="serial-grid-1"
-                                checked={
-                                  selectedSerial1 === row.documentNo
-                                }
-                                onChange={() =>
-                                  setSelectedSerial1(row.documentNo)
-                                }
-                              />
-                            </td>
-
-                            <td>{row.documentNo}</td>
-                            <td>{row.itemCode}</td>
-                            <td>{row.itemName}</td>
-                            <td>{row.quantity}</td>
-                          </tr>
-                        ))}
-
-                        {!filteredSerialGrid1.length && (
-                          <tr>
-                            <td colSpan={5}>
-                              No records found.
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-
-                    </table>
-                  </div>
-
+      {/* SERIAL NO ALLOCATION DIALOG */}
+      {serialPopupOpen && (
+        <div
+          className="st-serial-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Serial No Allocation"
+        >
+          <div className="st-serial-dialog">
+            {/* HEADER */}
+            <div className="st-serial-header">
+              <div className="st-serial-title-group">
+                <div className="st-serial-icon">
+                  <Icon name="grid" size={19} />
                 </div>
-
-                {/* GRID 2 */}
-                <div className="serial-grid-section">
-
-                  <h4>Grid 2 - In Transit</h4>
-
-                  <Input
-                    value={serialSearch2}
-                    onChange={(event) =>
-                      setSerialSearch2(event.target.value)
-                    }
-                    placeholder="Search document no, item code or name"
-                  />
-
-                  <div className="serial-grid-scroll">
-                    <table className="grpo-table">
-
-                      <thead>
-                        <tr>
-                          <th>Select</th>
-                          <th>Document No</th>
-                          <th>Item Code</th>
-                          <th>Item Name</th>
-                          <th>Quantity</th>
-                        </tr>
-                      </thead>
-
-                      <tbody>
-                        {filteredSerialGrid2.map((row) => (
-                          <tr
-                            key={row.id}
-                            onClick={() =>
-                              setSelectedSerial2(row.documentNo)
-                            }
-                            className={
-                              selectedSerial2 === row.documentNo
-                                ? "serial-selected-row"
-                                : ""
-                            }
-                          >
-                            <td>
-                              <input
-                                type="radio"
-                                name="serial-grid-2"
-                                checked={
-                                  selectedSerial2 === row.documentNo
-                                }
-                                onChange={() =>
-                                  setSelectedSerial2(row.documentNo)
-                                }
-                              />
-                            </td>
-
-                            <td>{row.documentNo}</td>
-                            <td>{row.itemCode}</td>
-                            <td>{row.itemName}</td>
-                            <td>{row.quantity}</td>
-                          </tr>
-                        ))}
-
-                        {!filteredSerialGrid2.length && (
-                          <tr>
-                            <td colSpan={5}>
-                              No records found.
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-
-                    </table>
-                  </div>
-
+                <div>
+                  <h4>Serial No Allocation</h4>
+                  <p>Select an item row and allocate serial numbers for transfer</p>
                 </div>
-
               </div>
 
-              {/* POPUP ACTIONS */}
-              <div className="serial-popup-actions">
+              <div className="st-serial-header-right">
+                {selectedSerialItem && (
+                  <span className="st-serial-active-pill">
+                    {selectedSerialItem.ItemCode} · {selectedSerialItem.WhsCode}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="st-serial-close"
+                  aria-label="Close serial allocation dialog"
+                  onClick={() => setSerialPopupOpen(false)}
+                >
+                  <Icon name="close" size={17} />
+                </button>
+              </div>
+            </div>
 
+            <div className="st-serial-body">
+              {/* FIRST PANE: ITEMS */}
+              <div className="st-serial-pane">
+                <div className="st-serial-pane-head">
+                  <div className="st-serial-pane-title">
+                    <span>Items</span>
+                    <span className="st-dropdown-count">{filteredSerialItems.length}</span>
+                    <span className="st-step-badge">
+                      {allocatedSerialItems.length}/{serialItemData.length} updated
+                    </span>
+                  </div>
+
+                  <div className="st-input-wrap st-serial-find-wrap">
+                    <span className="st-input-icon" aria-hidden="true">
+                      <Icon name="search" size={14} />
+                    </span>
+                    <Input
+                      value={serialFind}
+                      onChange={(e) => setSerialFind(e.target.value)}
+                      placeholder="Find item code, name or warehouse..."
+                    />
+                  </div>
+                </div>
+
+                <div className="st-serial-table-box">
+                  <table className="st-serial-table st-serial-table-items">
+                    <thead>
+                      <tr>
+                        <th>Item Code</th>
+                        <th>Item Name</th>
+                        <th>Warehouse</th>
+                        <th>Quantity</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredSerialItems.map((item) => {
+                        const selected = selectedSerialItem?.RowNo === item.RowNo;
+                        const stored = allocatedSerialItems.find(
+                          (entry) =>
+                            entry.rowNo === item.RowNo &&
+                            entry.itemCode === item.ItemCode &&
+                            entry.whsCode === item.WhsCode
+                        );
+
+                        return (
+                          <tr
+                            key={item.RowNo}
+                            className={selected ? "is-selected" : undefined}
+                            onClick={() => {
+                              setSelectedSerialItem(item);
+                              setRequiredQuantity(
+                                String(
+                                  stored
+                                    ? stored.requiredQuantity
+                                    : item.Quantity || "0"
+                                )
+                              );
+                              loadSerialDetails(item);
+                            }}
+                          >
+                            <td style={{ fontWeight: 650 }}>{item.ItemCode}</td>
+                            <td title={item.ItemName}>{item.ItemName}</td>
+                            <td>{item.WhsCode}</td>
+                            <td style={{ fontWeight: 700 }}>
+                              {Number(item.Quantity).toFixed(2)}
+                            </td>
+                            <td>
+                              <span
+                                className={`st-serial-status-pill${stored ? " is-done" : ""
+                                  }`}
+                              >
+                                {stored
+                                  ? `Updated (${stored.serialNumbers.length})`
+                                  : "Pending"}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+
+                      {filteredSerialItems.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="st-serial-empty">
+                            No records found.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* FILTER & REQUIRED QTY BAR */}
+              <div className="st-serial-filterbar">
+                <Select
+                  value={serialLoadType}
+                  onChange={(e) => setSerialLoadType(e.target.value)}
+                >
+                  <option value="Load">Load</option>
+                  <option value="Available">Available</option>
+                </Select>
+
+                <div className="st-input-wrap">
+                  <span className="st-input-icon" aria-hidden="true">
+                    <Icon name="search" size={14} />
+                  </span>
+                  <Input
+                    value={serialNumberSearch}
+                    onChange={(e) => setSerialNumberSearch(e.target.value)}
+                    placeholder="Search Serial No"
+                  />
+                </div>
+
+                <label
+                  htmlFor="st-serial-req-qty"
+                  className="st-serial-req-label"
+                >
+                  Required Quantity
+                </label>
+
+                <Input
+                  id="st-serial-req-qty"
+                  type="number"
+                  min="0"
+                  className="st-serial-req-input"
+                  value={requiredQuantity}
+                  onChange={(e) => setRequiredQuantity(e.target.value)}
+                />
+              </div>
+
+              {/* SECOND PANE: SERIAL NUMBERS */}
+              <div className="st-serial-pane">
+                <div className="st-serial-pane-head">
+                  <div className="st-serial-pane-title">
+                    <span>Available Serial Numbers</span>
+                    <span className="st-dropdown-count">
+                      {selectedSerialItem ? filteredSerialNumbers.length : 0}
+                    </span>
+                  </div>
+                  <div className="st-serial-pane-actions">
+                    {serialDetailsLoading && (
+                      <span className="st-step-badge">Loading serial numbers...</span>
+                    )}
+                    <button
+                      type="button"
+                      className="st-serial-clear-btn"
+                      disabled={!selectedSerialItem || selectedSerialNumbers.length === 0}
+                      onClick={() => setSelectedSerialNumbers([])}
+                    >
+                      <Icon name="close" size={12} />
+                      Unselect All
+                    </button>
+                  </div>
+                </div>
+
+                <div className="st-serial-table-box">
+                  <table className="st-serial-table st-serial-table-numbers">
+                    <thead>
+                      <tr>
+                        <th>
+                          <input
+                            type="checkbox"
+                            className="st-serial-checkbox"
+                            aria-label="Select or unselect all serial numbers"
+                            disabled={
+                              !selectedSerialItem ||
+                              serialDetailsLoading ||
+                              filteredSerialNumbers.length === 0
+                            }
+                            checked={
+                              Boolean(selectedSerialItem) &&
+                              filteredSerialNumbers.length > 0 &&
+                              filteredSerialNumbers.every((item) =>
+                                selectedSerialNumbers.includes(item.DistNumber)
+                              )
+                            }
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                const visible = filteredSerialNumbers.map(
+                                  (item) => item.DistNumber
+                                );
+                                setSelectedSerialNumbers((current) =>
+                                  Array.from(new Set([...current, ...visible]))
+                                );
+                              } else {
+                                const visibleSet = new Set(
+                                  filteredSerialNumbers.map((item) => item.DistNumber)
+                                );
+                                setSelectedSerialNumbers((current) =>
+                                  current.filter((serial) => !visibleSet.has(serial))
+                                );
+                              }
+                            }}
+                          />
+                        </th>
+                        <th>Serial No</th>
+                        <th>Quantity</th>
+                        <th>Warehouse</th>
+                        <th>Aging Days</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {!selectedSerialItem && (
+                        <tr>
+                          <td colSpan={5} className="st-serial-empty">
+                            Select an item from the first grid.
+                          </td>
+                        </tr>
+                      )}
+
+                      {selectedSerialItem && serialDetailsLoading && (
+                        <tr>
+                          <td colSpan={5} className="st-serial-empty">
+                            Loading serial numbers...
+                          </td>
+                        </tr>
+                      )}
+
+                      {selectedSerialItem &&
+                        !serialDetailsLoading &&
+                        filteredSerialNumbers.map((item) => {
+                          const checked = selectedSerialNumbers.includes(item.DistNumber);
+
+                          const agingDays = item.InDate
+                            ? Math.max(
+                              0,
+                              Math.floor(
+                                (Date.now() - new Date(item.InDate).getTime()) /
+                                (1000 * 60 * 60 * 24)
+                              )
+                            )
+                            : "";
+
+                          return (
+                            <tr
+                              key={`${item.SysNumber}-${item.DistNumber}`}
+                              className={checked ? "is-selected" : undefined}
+                              onClick={() => toggleSerialNumber(item.DistNumber)}
+                            >
+                              <td>
+                                <input
+                                  type="checkbox"
+                                  className="st-serial-checkbox"
+                                  checked={checked}
+                                  aria-label={`Select serial ${item.DistNumber}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={() => toggleSerialNumber(item.DistNumber)}
+                                />
+                              </td>
+
+                              <td style={{ fontWeight: 650 }}>{item.DistNumber}</td>
+                              <td>{Number(item.Quantity).toFixed(2)}</td>
+                              <td>{item.WhsCode}</td>
+                              <td>{agingDays}</td>
+                            </tr>
+                          );
+                        })}
+
+                      {selectedSerialItem &&
+                        !serialDetailsLoading &&
+                        filteredSerialNumbers.length === 0 && (
+                          <tr>
+                            <td colSpan={5} className="st-serial-empty">
+                              No serial numbers found.
+                            </td>
+                          </tr>
+                        )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            {/* FOOTER SUMMARY & ACTIONS */}
+            <div className="st-serial-footer">
+              <div className="st-serial-kpis">
+                <div className="st-serial-kpi">
+                  <span>Selected</span>
+                  <strong>{selectedSerialNumbers.length}</strong>
+                </div>
+                <div className="st-serial-kpi is-allocated">
+                  <span>Allocated</span>
+                  <strong>{allocatedQuantity.toFixed(2)}</strong>
+                </div>
+                <div
+                  className={`st-serial-kpi ${balanceQuantity > 0 ? "is-pending" : "is-balanced"
+                    }`}
+                >
+                  <span>Balance</span>
+                  <strong>{balanceQuantity.toFixed(2)}</strong>
+                </div>
+              </div>
+
+              <div className="st-serial-actions">
                 <Button
                   type="button"
                   variant="secondary"
                   onClick={() => setSerialPopupOpen(false)}
                 >
-                  Cancel
+                  CLOSE
                 </Button>
 
                 <Button
                   type="button"
-                  onClick={() => {
-
-                    if (!selectedSerial1 && !selectedSerial2) {
-                      notify("Please select a record from either grid.");
-                      return;
-                    }
-
-                    const selectedRows = [
-                      ...serialGrid1.filter(
-                        (row) =>
-                          row.documentNo === selectedSerial1
-                      ),
-                      ...serialGrid2.filter(
-                        (row) =>
-                          row.documentNo === selectedSerial2
-                      ),
-                    ];
-
-                    const newRows: StockTransferRow[] =
-                      selectedRows.map((row, index) => ({
-                        lineId: Date.now() + index,
-                        itemCode: row.itemCode,
-                        itemName: row.itemName,
-                        inStock: row.quantity,
-                        quantity: row.quantity,
-                      }));
-
-                    setRows((current) => [
-                      ...current,
-                      ...newRows,
-                    ]);
-
-                    setSerialPopupOpen(false);
-
-                    notify("Selected records added successfully.");
-                  }}
+                  disabled={serialDetailsLoading}
+                  onClick={
+                    isSelectedLineUpdated
+                      ? () => setSerialPopupOpen(false)
+                      : handleUpdateSerialAllocation
+                  }
                 >
-                  Select
+                  <Icon name="check" size={15} />
+                  {isSelectedLineUpdated ? "OK" : "UPDATE"}
                 </Button>
-
               </div>
-
             </div>
           </div>
-        )}
+        </div>
+      )}
 
-      </FormTabs>
+      {/* TRANSPORT & REMARKS DIALOG */}
+      {transportPopupOpen && (
+        <div
+          className="st-serial-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Transport & remarks"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setTransportPopupOpen(false);
+            }
+          }}
+        >
+          <div className="st-serial-dialog st-transport-dialog">
+            <div className="st-serial-header">
+              <div className="st-serial-title-group">
+                <div className="st-serial-icon">
+                  <Icon name="clipboard" size={19} />
+                </div>
+                <div>
+                  <h4>Transport &amp; remarks</h4>
+                  <p>Carrier, driver credentials, and optional transfer remarks</p>
+                </div>
+              </div>
+
+              <div className="st-serial-header-right">
+                <button
+                  type="button"
+                  className="st-serial-close"
+                  aria-label="Close Transport & remarks popup"
+                  onClick={() => setTransportPopupOpen(false)}
+                >
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div className="st-transport-dialog-body">
+              <div className="stock-transfer-transport">
+                <div className="st-transport-grid">
+                  <label className="form-field st-field">
+                    <span>Mode of transport</span>
+                    <Select
+                      value={modeOfTransport}
+                      onChange={(event) => setModeOfTransport(event.target.value)}
+                      disabled={modeOfTransportLoading || areFieldsDisabled}
+                    >
+                      <option value="">
+                        {modeOfTransportLoading ? "Loading..." : "Select Mode of Transport"}
+                      </option>
+                      {modeOfTransport &&
+                        !modeOfTransportoptions.some((m) => m.mode === modeOfTransport) && (
+                          <option value={modeOfTransport}>{modeOfTransport}</option>
+                        )}
+                      {modeOfTransportoptions.map((mode) => (
+                        <option key={mode.mode} value={mode.mode}>
+                          {mode.mode}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+
+                  <label className="form-field st-field">
+                    <span>Vehicle no.</span>
+                    <Input
+                      value={vehicleNumber}
+                      disabled={areFieldsDisabled}
+                      onChange={(event) => setVehicleNumber(event.target.value)}
+                      maxLength={30}
+                      placeholder="Vehicle registration"
+                    />
+                  </label>
+
+                  <label className="form-field st-field">
+                    <span>Driver name</span>
+                    <Input
+                      value={driverName}
+                      disabled={areFieldsDisabled}
+                      onChange={(event) => setDriverName(event.target.value)}
+                      maxLength={100}
+                      placeholder="Driver full name"
+                    />
+                  </label>
+
+                  <label className="form-field st-field">
+                    <span>Mobile no.</span>
+                    <Input
+                      value={mobileNumber}
+                      disabled={areFieldsDisabled}
+                      onChange={(event) => setMobileNumber(event.target.value)}
+                      maxLength={30}
+                      placeholder="Contact number"
+                    />
+                  </label>
+
+                  <label className="form-field st-field">
+                    <span>License no.</span>
+                    <Input
+                      value={licenseNumber}
+                      disabled={areFieldsDisabled}
+                      onChange={(event) => setLicenseNumber(event.target.value)}
+                      maxLength={50}
+                      placeholder="Driving license number"
+                    />
+                  </label>
+                </div>
+
+                <div className="st-remarks-wrap">
+                  <label className="form-field st-field">
+                    <span>Remarks</span>
+                    <textarea
+                      value={remarks}
+                      disabled={areFieldsDisabled}
+                      onChange={(event) => setRemarks(event.target.value)}
+                      rows={4}
+                      maxLength={500}
+                      placeholder="Add notes, seal numbers, or dispatch instructions..."
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="st-serial-footer">
+              <div className="st-serial-kpis">
+                <div className="st-serial-kpi">
+                  <span>Mode</span>
+                  <strong>{modeOfTransport || "Not selected"}</strong>
+                </div>
+                {vehicleNumber.trim() && (
+                  <div className="st-serial-kpi is-allocated">
+                    <span>Vehicle</span>
+                    <strong>{vehicleNumber.trim()}</strong>
+                  </div>
+                )}
+              </div>
+
+              <div className="st-serial-actions">
+                <Button
+                  type="button"
+                  onClick={() => setTransportPopupOpen(false)}
+                >
+                  <Icon name="check" size={15} />
+                  DONE
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* FIND STOCK TRANSFER POPUP DIALOG */}
+      {findPopupOpen && (
+        <div
+          className="st-serial-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Find Stock Transfer"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setFindPopupOpen(false);
+            }
+          }}
+        >
+          <div className="st-serial-dialog st-find-dialog">
+            <div className="st-serial-header">
+              <div className="st-serial-title-group">
+                <div className="st-serial-icon">
+                  <Icon name="search" size={18} />
+                </div>
+                <div>
+                  <h4>Find Stock Transfer</h4>
+                  <p>Search and select a document, then click OK to load details</p>
+                </div>
+              </div>
+
+              <div className="st-serial-header-right">
+                {selectedFindDocEntry && (
+                  <span className="st-serial-active-pill">
+                    DocEntry: {selectedFindDocEntry}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="st-serial-close"
+                  aria-label="Close Find Stock Transfer popup"
+                  onClick={() => setFindPopupOpen(false)}
+                >
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div className="st-serial-body">
+              <div className="st-serial-pane">
+                <div className="st-serial-pane-head">
+                  <div className="st-serial-pane-title">
+                    <span>Documents</span>
+                    <span className="st-dropdown-count">
+                      {filteredFindResults.length}
+                    </span>
+                  </div>
+                  <div className="st-serial-find-wrap">
+                    <div className="st-input-wrap">
+                      <span className="st-input-icon" aria-hidden="true">
+                        <Icon name="search" size={14} />
+                      </span>
+                      <Input
+                        placeholder="Search DocNum, DocEntry, warehouse, series..."
+                        value={findSearchQuery}
+                        onChange={(event) => setFindSearchQuery(event.target.value)}
+                        autoFocus
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="st-serial-table-box">
+                  <table className="st-serial-table st-find-table">
+                    <thead>
+                      <tr>
+                        <th>Select</th>
+                        <th>Doc Entry</th>
+                        <th>Doc Num</th>
+                        <th>Doc Date</th>
+                        <th>From Whs</th>
+                        <th>To Whs</th>
+                        <th>Series</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredFindResults.map((item) => {
+                        const isSelected = selectedFindDocEntry === item.docEntry;
+                        return (
+                          <tr
+                            key={`${item.docEntry}-${item.docNum}`}
+                            className={isSelected ? "is-selected" : undefined}
+                            onClick={() => setSelectedFindDocEntry(item.docEntry)}
+                            onDoubleClick={() =>
+                              handleConfirmFindSelection(item.docEntry)
+                            }
+                          >
+                            <td>
+                              <input
+                                type="radio"
+                                name="findStockTransferSelection"
+                                className="st-serial-checkbox"
+                                checked={isSelected}
+                                onChange={() =>
+                                  setSelectedFindDocEntry(item.docEntry)
+                                }
+                                onClick={(event) => event.stopPropagation()}
+                              />
+                            </td>
+                            <td>{item.docEntry}</td>
+                            <td>
+                              <strong>{item.docNum}</strong>
+                            </td>
+                            <td>{formatPopupDisplayDate(item.docDate)}</td>
+                            <td>{item.fromWhs}</td>
+                            <td>{item.toWhs}</td>
+                            <td>{item.seriesName || "-"}</td>
+                          </tr>
+                        );
+                      })}
+                      {!filteredFindResults.length && (
+                        <tr>
+                          <td colSpan={7} className="st-serial-empty">
+                            No stock transfer records found.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div className="st-serial-footer">
+              <div className="st-serial-kpis">
+                <div className="st-serial-kpi">
+                  <span>Showing</span>
+                  <strong>{filteredFindResults.length}</strong>
+                </div>
+                {selectedFindDocEntry && (
+                  <div className="st-serial-kpi is-allocated">
+                    <span>Selected DocEntry</span>
+                    <strong>{selectedFindDocEntry}</strong>
+                  </div>
+                )}
+              </div>
+
+              <div className="st-serial-actions">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setFindPopupOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  disabled={!selectedFindDocEntry || findResponseLoading}
+                  onClick={() => handleConfirmFindSelection()}
+                >
+                  <Icon name="check" size={15} />
+                  {findResponseLoading ? "Loading..." : "OK"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   );
 }
