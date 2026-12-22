@@ -7,29 +7,34 @@ import { Icon } from "@/components/ui/icon";
 import { FormTabs } from "@/components/ui/form-tabs";
 import { API_ROUTES } from "@/constants/api-routes";
 import { useToast } from "@/hooks/use-toast";
-import { getAuthCredentials } from "@/services/api";
+import {
+  handleDropdownKeyNavigation,
+  useTransactionShortcuts,
+} from "@/hooks/use-transaction-shortcuts";
+import { createSerialManagedChecker, getAuthCredentials } from "@/services/api";
 import {
   type DamageStockBrand,
+  type DamageStockFindPopupItem,
+  type DamageStockTransferSavePayload,
   type GetSeriestype,
   type GetSeriestype1,
-  type StockFindPopupItem,
   type StockItem,
   type StockSupplier,
   type StockTransferGridItem,
-  type StockTransferSavePayload,
   type StockWarehouse,
   GetSeries,
   GetSeries1,
   fillDamageStockBrands,
   fillDamageStockFromWarehouse,
   fillDamageStockToWarehouse,
+  fillDamageStockWarehouseUpdate,
   fillItemDetails,
-  findStockTransferPopup,
+  findDamageStockPopup,
   formatApiDateForInput,
   formatPopupDisplayDate,
+  getDamageStockBatchDetails,
   getFindStockTransferResponse,
-  getStockTransferBatchDetails,
-  saveStockTransfer,
+  saveDamageStockTransfer,
   searchItem,
   searchStockSupplierByCode,
   searchStockSupplierByName,
@@ -57,8 +62,21 @@ const damageStatuses: DamageStockRow["status"][] = [
 ];
 
 function normalizeDamageStatus(value: string | undefined): DamageStockRow["status"] {
+  const normalized = (value ?? "").trim().toLowerCase();
+  if (!normalized || normalized === "o" || normalized === "open" || normalized === "p") {
+    return "Pending";
+  }
+  if (normalized === "damage" || normalized === "d") {
+    return "Damaged";
+  }
+  if (normalized === "a") {
+    return "Approved";
+  }
+  if (normalized === "w" || normalized === "writtenoff" || normalized === "written-off") {
+    return "Written off";
+  }
   const match = damageStatuses.find(
-    (status) => status.toLowerCase() === (value ?? "").trim().toLowerCase()
+    (status) => status.toLowerCase() === normalized
   );
   return match ?? "Pending";
 }
@@ -92,11 +110,13 @@ export function DamageStockForm({
 
   const [supplierSuggestions, setSupplierSuggestions] = useState<StockSupplier[]>([]);
   const [supplierDropdownOpen, setSupplierDropdownOpen] = useState(false);
+  const [activeSupplierIndex, setActiveSupplierIndex] = useState(0);
   const [supplierLoading, setSupplierLoading] = useState(false);
   const [supplierSearchType, setSupplierSearchType] = useState<"code" | "name">("name");
 
   const [itemSuggestions, setItemSuggestions] = useState<StockItem[]>([]);
   const [itemDropdownOpen, setItemDropdownOpen] = useState(false);
+  const [activeItemIndex, setActiveItemIndex] = useState(0);
   const [itemSearchLoading, setItemSearchLoading] = useState(false);
   const [itemDetailsLoading, setItemDetailsLoading] = useState(false);
 
@@ -107,12 +127,13 @@ export function DamageStockForm({
   const [serialPopupOpen, setSerialPopupOpen] = useState(false);
   const [remarksPopupOpen, setRemarksPopupOpen] = useState(false);
 
-  const [screenMode, setScreenMode] = useState<"add" | "find" | "view">("add");
+  const [screenMode, setScreenMode] = useState<"add" | "find" | "view" | "pending">("add");
+  const [popupSource, setPopupSource] = useState<"find" | "pending">("find");
   const [foundDocEntry, setFoundDocEntry] = useState("");
   const [findPopupOpen, setFindPopupOpen] = useState(false);
   const [findLoading, setFindLoading] = useState(false);
   const [findResponseLoading, setFindResponseLoading] = useState(false);
-  const [findResults, setFindResults] = useState<StockFindPopupItem[]>([]);
+  const [findResults, setFindResults] = useState<DamageStockFindPopupItem[]>([]);
   const [findSearchQuery, setFindSearchQuery] = useState("");
   const [selectedFindDocEntry, setSelectedFindDocEntry] = useState("");
 
@@ -141,6 +162,7 @@ export function DamageStockForm({
 
   function resetFormFields() {
     setScreenMode("add");
+    setPopupSource("find");
     setFoundDocEntry("");
     setFindPopupOpen(false);
     setFindLoading(false);
@@ -213,20 +235,20 @@ export function DamageStockForm({
 
       if (fromResult.status === "fulfilled") {
         setFromWarehouses(fromResult.value);
-        if (fromResult.value.length > 0) {
-          setFromWarehouse((prev) => prev || fromResult.value[0].whsCode);
-        }
+        setFromWarehouse(fromResult.value[0]?.whsCode ?? "");
       } else {
+        setFromWarehouses([]);
+        setFromWarehouse("");
         console.error("Damage Stock FromWarehouse loading error:", fromResult.reason);
         notify("Unable to load From Warehouse list.", "error");
       }
 
       if (toResult.status === "fulfilled") {
         setToWarehouses(toResult.value);
-        if (toResult.value.length > 0) {
-          setToWarehouse((prev) => prev || toResult.value[0].whsCode);
-        }
+        setToWarehouse(toResult.value[0]?.whsCode ?? "");
       } else {
+        setToWarehouses([]);
+        setToWarehouse("");
         console.error("Damage Stock ToWarehouse loading error:", toResult.reason);
         notify("Unable to load To Warehouse list.", "error");
       }
@@ -274,6 +296,7 @@ export function DamageStockForm({
         const result = await searchItem(searchText, type, fromWarehouse);
         if (!cancelled) {
           setItemSuggestions(result);
+          setActiveItemIndex(0);
           setItemDropdownOpen(result.length > 0);
         }
       } catch (error) {
@@ -392,8 +415,13 @@ export function DamageStockForm({
       return;
     }
 
-    if (!fromWarehouse || !toWarehouse) {
+    if (screenMode === "add" && (!fromWarehouse || !toWarehouse)) {
       notify("Please select From Whs and To Whs.", "warning");
+      return;
+    }
+
+    if (fromWarehouse && toWarehouse && fromWarehouse === toWarehouse) {
+      notify("Choose different source and damage warehouses.", "warning");
       return;
     }
 
@@ -613,6 +641,7 @@ export function DamageStockForm({
           : await searchStockSupplierByName("", searchValue);
 
       setSupplierSuggestions(result);
+      setActiveSupplierIndex(0);
       setSupplierDropdownOpen(result.length > 0);
     } catch (error) {
       console.error("Damage Stock supplier search error:", error);
@@ -674,6 +703,7 @@ export function DamageStockForm({
           reason: "",
           baseEntry: String(detail.BaseKey ?? ""),
           baseLine: String(detail.BaseLine ?? ""),
+          visOrder: String(detail.BaseLine ?? ""),
         }));
         return [...current, ...newRows];
       });
@@ -714,11 +744,16 @@ export function DamageStockForm({
     }
 
     try {
+      setPopupSource("find");
       setFindLoading(true);
       const userId = "1";
-      const items = await findStockTransferPopup(
+      const items = await findDamageStockPopup(
         serialNumber,
         userId,
+        supplierCode,
+        name,
+        brand,
+        "Find",
         API_ROUTES.DamageStockTransfer.findPopup
       );
       setFindResults(items);
@@ -769,9 +804,29 @@ export function DamageStockForm({
       );
       setRemarks(header.comments || "");
       setReference(header.reference || "");
-      setFromWarehouse(header.fromWarehouse || "");
-      setToWarehouse(header.toWarehouse || "");
-      setBrand(header.brand || "");
+
+      if (popupSource === "pending") {
+        const userId = "1";
+        const whsUpdateResult = await fillDamageStockWarehouseUpdate(
+          userId,
+          header.fromWarehouse || "Null",
+          header.toWarehouse || "Null"
+        );
+        const updatedRow = whsUpdateResult[0];
+        setFromWarehouse(updatedRow?.frmWhsCode ?? "");
+        setToWarehouse(updatedRow?.toWhsCode ?? "");
+      } else {
+        setFromWarehouse(header.fromWarehouse || "");
+        setToWarehouse(header.toWarehouse || "");
+      }
+
+      const rawBrand = (header.brand || "").trim();
+      const matchedBrand = brands.find(
+        (item) =>
+          item.name.toLowerCase() === rawBrand.toLowerCase() ||
+          item.code.toLowerCase() === rawBrand.toLowerCase()
+      );
+      setBrand(matchedBrand ? matchedBrand.name : rawBrand);
 
       const loadedRows: DamageStockRow[] = items.map((item, index) => ({
         lineId: Number(item.lineId) || index + 1,
@@ -780,21 +835,26 @@ export function DamageStockForm({
         inStock: Number(item.inStock) || 0,
         quantity: Number(item.quantity) || 0,
         status: normalizeDamageStatus(item.status),
+        rawStatus: item.status?.trim() || "",
         serialNo: item.serialNo || "",
         complaintNo: item.complaintNo || "",
         complaintDate: item.complaintDate
-          ? formatApiDateForInput(item.complaintDate, currentDate)
+          ? formatApiDateForInput(item.complaintDate, "")
+          : "",
+        returnDate: item.returnDate
+          ? formatApiDateForInput(item.returnDate, "")
           : "",
         reason: item.reason || "",
         baseEntry: item.baseKey || header.docEntry || "",
         baseLine: item.baseLine ?? "",
+        visOrder: item.visOrder || String(index),
       }));
 
       setRows(loadedRows);
       allocatedSerialItemsRef.current = [];
       setAllocatedSerialItems([]);
       setFindPopupOpen(false);
-      setScreenMode("view");
+      setScreenMode(popupSource === "pending" ? "pending" : "view");
     } catch (error) {
       console.error("Damage Stock FindStockTransferResponse error:", error);
       notify(
@@ -808,47 +868,105 @@ export function DamageStockForm({
     }
   }
 
-  function showPendingDamageStock() {
-    const pending = existingDamageStocks.find(
-      (record) =>
-        record.status === "Pending" ||
-        record.damageStock?.rows.some((row) => row.status === "Pending")
-    );
-    if (!pending) {
-      notify("There are no pending damage stock records.", "warning");
+  async function showPendingDamageStock() {
+    if (!supplierCode.trim() || !name.trim()) {
+      notify("Supplier code and Supplier name are required.", "error");
       return;
     }
-    onFindDamageStock(pending);
+
+    try {
+      setPopupSource("pending");
+      setFindLoading(true);
+      const userId = "1";
+      const items = await findDamageStockPopup(
+        "",
+        userId,
+        supplierCode,
+        name,
+        brand,
+        "damage",
+        API_ROUTES.DamageStockTransfer.findPopup
+      );
+      setFindResults(items);
+      setFindSearchQuery("");
+      setSelectedFindDocEntry(items[0]?.docEntry ?? "");
+      setFindPopupOpen(true);
+    } catch (error) {
+      console.error("Pending DamageStock FindPoup error:", error);
+      notify(
+        error instanceof Error
+          ? error.message
+          : "Unable to load pending damage stock list.",
+        "error"
+      );
+    } finally {
+      setFindLoading(false);
+    }
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (screenMode !== "add") {
-      return;
+  function validateDamageStock(): boolean {
+    const frmWhs = fromWarehouse.trim();
+    const toWhs = toWarehouse.trim();
+
+    if (!frmWhs || !toWhs) {
+      notify("Please select From Whs and To Whs.", "error");
+      return false;
     }
-    if (!fromWarehouse || !toWarehouse) {
-      notify("Please select From Whs and To Whs.", "warning");
-      return;
+
+    if (frmWhs === toWhs) {
+      notify("Must select Different From and To Warehouse", "error");
+      return false;
     }
-    if (fromWarehouse === toWarehouse) {
-      notify("Choose different source and damage warehouses.", "warning");
-      return;
+
+    if (rows.length === 0 || !rows[0]?.itemCode?.trim()) {
+      notify("Must select atleast one product", "error");
+      return false;
     }
-    if (
-      !rows.length ||
-      rows.some(
-        (row) =>
-          !row.itemCode.trim() ||
-          !row.itemName.trim() ||
-          !Number.isFinite(row.quantity) ||
-          row.quantity <= 0
-      )
-    ) {
-      notify("Add at least one item and check each damaged quantity.", "warning");
-      return;
+
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i];
+      if (!row.itemCode.trim()) {
+        continue;
+      }
+
+      const curQty = Number(row.quantity);
+      const curStk = Number(row.inStock ?? 0);
+
+      if (!Number.isFinite(curQty) || curQty <= 0) {
+        document.getElementById(`ds-qty-${row.lineId}`)?.focus();
+        notify(`Must give Qty > 0 in LineId : ${row.lineId}`, "error");
+        return false;
+      }
+
+      if (curQty > curStk) {
+        document.getElementById(`ds-qty-${row.lineId}`)?.focus();
+        notify(`Given Qty Exceed InStock in LineId : ${row.lineId}`, "error");
+        return false;
+      }
+
+      const rowStatus = (
+        screenMode === "pending" ? row.rawStatus || row.status : row.status
+      )?.trim();
+      if (!rowStatus) {
+        notify(`Enter status for line no '${i + 1}'`, "error");
+        return false;
+      }
     }
+
     if (!postingDate || !documentDate) {
-      notify("Choose valid posting and document dates.", "warning");
+      notify("Choose valid posting and document dates.", "error");
+      return false;
+    }
+
+    return true;
+  }
+
+  async function submit(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    if (screenMode !== "add" && screenMode !== "pending") {
+      return;
+    }
+    if (!validateDamageStock()) {
       return;
     }
 
@@ -897,75 +1015,96 @@ export function DamageStockForm({
         };
       });
 
+      const checkSerialManaged = createSerialManagedChecker();
+
       const StockTransferLines = await Promise.all(
-        matchedLines.map(async ({ row, matchedAllocation }) => {
-          const batchNumbers = await getStockTransferBatchDetails({
-            FromWhs: fromWarehouse,
-            InTransNo: "",
-            BaseEntry: String(row.baseEntry ?? ""),
-            BaseLineId: String(row.baseLine ?? ""),
-            ItemCode: row.itemCode,
-            Quantity: Number(row.quantity),
-          });
+        matchedLines.map(async ({ row, matchedAllocation }, index) => {
+          const [batchNumbers, serialManaged] = await Promise.all([
+            getDamageStockBatchDetails({
+              FromWhs: fromWarehouse,
+              DocEntry: screenMode === "pending" ? foundDocEntry || "" : "",
+              VisOrder: String(row.visOrder ?? row.baseLine ?? ""),
+              ToWhs: toWarehouse,
+              ItemCode: row.itemCode,
+
+              Mode: screenMode === "pending" ? "Update" : "ADD",
+              Quantity: Number(row.quantity),
+            }),
+            checkSerialManaged(row.itemCode),
+          ]);
 
           return {
             ItemCode: row.itemCode,
+            ItemName: row.itemName,
             Quantity: String(row.quantity),
             WarehouseCode: toWarehouse,
+            VisOrder: row.visOrder?.trim() ? row.visOrder : String(index),
+            Status:
+              (screenMode === "pending"
+                ? row.rawStatus || row.status
+                : row.status) || "Pending",
+            ReturnDate: row.returnDate || null,
+            ComplaintDate: row.complaintDate || null,
+            ComplaintNo: row.complaintNo?.trim() || null,
             FromWarehouseCode: fromWarehouse,
-            U_DRtnDate: row.complaintDate || null,
-            U_DStkLine: row.complaintNo?.trim() || String(row.lineId),
+            Reason: row.reason?.trim() || null,
+            LineId: String(row.lineId),
             U_SerialNo: row.serialNo?.trim() || null,
             BatchNumbers: batchNumbers,
-            SerialNumbers: (matchedAllocation?.serialNumbers ?? []).map(
-              (serial) => ({
-                InternalSerialNumber: String(serial.DistNumber ?? ""),
-                ManufacturerSerialNumber: String(serial.SysNumber ?? ""),
-                Quantity: "1",
-              })
-            ),
+            SerialNumbers: serialManaged
+              ? (matchedAllocation?.serialNumbers ?? []).map((serial) => ({
+                  InternalSerialNumber: String(serial.DistNumber ?? ""),
+                  ManufacturerSerialNumber: String(serial.SysNumber ?? ""),
+                  Quantity: "1",
+                }))
+              : [],
           };
         })
       );
 
       const { userName, password } = getAuthCredentials();
 
-      const payload: StockTransferSavePayload = {
+      const payload: DamageStockTransferSavePayload = {
         CardCode: supplierCode.trim() || null,
         CardName: name.trim() || null,
+        DocNum: screenMode === "pending" ? serialNumber.trim() || null : null,
+        DocEntry: screenMode === "pending" ? foundDocEntry || null : null,
         DocDate: postingDate,
         FromWarehouse: fromWarehouse,
         ToWarehouse: toWarehouse,
+        Brand: brand.trim() || null,
+        Reffered: reference.trim() || null,
         Comments: remarks.trim() || null,
-        U_IWizard: "Y",
-        U_VehilceNo: null,
-        U_DriverName: null,
-        U_LRM: null,
-        U_mobno: null,
-        U_MOT: null,
-        U_OWTRDE: null,
         U_InvDN: reference.trim() || null,
-        U_InvDE: null,
+        U_InvDE: screenMode === "pending" ? foundDocEntry || null : null,
         TaxDate: documentDate,
         userId,
         userName: userName || "manager",
         password: password || "Gain@916",
-        Series: "",
         StockTransferLines,
       };
 
-      const result = await saveStockTransfer(
+      const result = await saveDamageStockTransfer(
         payload,
-        API_ROUTES.DamageStockTransfer.save
+        screenMode === "pending"
+          ? API_ROUTES.DamageStockTransfer.update
+          : API_ROUTES.DamageStockTransfer.save
       );
-      notify(result.message || "Damage stock transfer saved successfully.");
+      notify(
+        result.message ||
+          (screenMode === "pending"
+            ? "Damage stock transfer updated successfully."
+            : "Damage stock transfer saved successfully.")
+      );
       resetFormFields();
     } catch (error) {
       console.error("Damage stock save error:", error);
       notify(
         error instanceof Error
           ? error.message
-          : "Unable to save damage stock transfer.",
+          : screenMode === "pending"
+            ? "Unable to update damage stock transfer."
+            : "Unable to save damage stock transfer.",
         "error"
       );
     } finally {
@@ -973,8 +1112,9 @@ export function DamageStockForm({
     }
   }
 
-  const isFindOrViewMode = screenMode !== "add";
-  const areFieldsDisabled = screenMode !== "add";
+  const isFindOrViewMode = screenMode === "find" || screenMode === "view";
+  const areFieldsDisabled = screenMode === "find" || screenMode === "view";
+  const areHeaderFieldsDisabled = screenMode !== "add";
 
   const filteredFindResults = useMemo(() => {
     const query = findSearchQuery.trim().toLowerCase();
@@ -984,6 +1124,8 @@ export function DamageStockForm({
         item.docEntry,
         item.docNum,
         item.docDate,
+        item.supplierCode,
+        item.supplierName,
         item.fromWhs,
         item.toWhs,
         item.seriesName,
@@ -995,6 +1137,56 @@ export function DamageStockForm({
   }, [findResults, findSearchQuery]);
 
   const hasRemarksOrReference = Boolean(remarks.trim() || reference.trim());
+
+  useTransactionShortcuts({
+    hasOpenModal: serialPopupOpen || remarksPopupOpen || findPopupOpen,
+    onEscape: () => {
+      setSerialPopupOpen(false);
+      setRemarksPopupOpen(false);
+      setFindPopupOpen(false);
+    },
+    onSearch: enterFindMode,
+    onFind: () => {
+      if (screenMode === "find") {
+        if (!findLoading) void handleFindPopup();
+      } else {
+        enterFindMode();
+      }
+    },
+    onCancel: () => {
+      if (screenMode !== "add") {
+        resetFormFields();
+      } else {
+        onCancel();
+      }
+    },
+    onSave: () => {
+      if ((screenMode === "add" || screenMode === "pending") && !saving) {
+        void submit();
+      }
+    },
+    onFocusItemSearch: () => {
+      if (areHeaderFieldsDisabled) return;
+      const input = document.getElementById("damage-item-search");
+      if (input instanceof HTMLInputElement) {
+        input.focus();
+        input.select();
+      }
+    },
+    onSerial: () => {
+      if (!serialGridLoading && !areFieldsDisabled) {
+        void createSerial();
+      }
+    },
+    onRemarks: () => {
+      setRemarksPopupOpen(true);
+    },
+    onPending: () => {
+      if (!areHeaderFieldsDisabled && !findLoading) {
+        void showPendingDamageStock();
+      }
+    },
+  });
 
   return (
     <form noValidate className="grpo-form stock-transfer-form" onSubmit={submit}>
@@ -1030,7 +1222,7 @@ export function DamageStockForm({
               className={`st-hero-search-btn${isFindOrViewMode ? " is-active" : ""}`}
               onClick={enterFindMode}
             >
-              <Icon name="search" size={13} /> Search
+              <Icon name="search" size={13} /> Search <kbd className="st-kbd">F2</kbd>
             </Button>
           </div>
         </div>
@@ -1063,7 +1255,7 @@ export function DamageStockForm({
                 <span>Choose Type</span>
                 <Select
                   value={type}
-                  disabled={areFieldsDisabled}
+                  disabled={areHeaderFieldsDisabled}
                   onChange={(event) => {
                     setType(event.target.value);
                     setItemQuery("");
@@ -1078,7 +1270,9 @@ export function DamageStockForm({
               </label>
 
               <div className="form-field st-field st-inline-field st-autocomplete">
-                <label htmlFor="damage-item-search">Find Item</label>
+                <label htmlFor="damage-item-search">
+                  Find Item <kbd className="st-kbd">F6</kbd>
+                </label>
                 <div
                   className={`st-input-wrap${
                     itemSearchLoading || itemDetailsLoading ? " has-status" : ""
@@ -1090,10 +1284,11 @@ export function DamageStockForm({
                   <Input
                     id="damage-item-search"
                     value={itemQuery}
-                    disabled={areFieldsDisabled}
+                    disabled={areHeaderFieldsDisabled}
                     onChange={(event) => {
                       setItemQuery(event.target.value);
                       setItemCode("");
+                      setActiveItemIndex(0);
                     }}
                     onFocus={() => {
                       if (itemSuggestions.length > 0) {
@@ -1101,11 +1296,17 @@ export function DamageStockForm({
                       }
                     }}
                     onBlur={() => setItemDropdownOpen(false)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") {
-                        setItemDropdownOpen(false);
-                      }
-                    }}
+                    onKeyDown={(event) =>
+                      handleDropdownKeyNavigation(event, {
+                        isOpen: itemDropdownOpen,
+                        items: itemSuggestions,
+                        activeIndex: activeItemIndex,
+                        setActiveIndex: setActiveItemIndex,
+                        onSelect: (selected) => void handleSelectItem(selected),
+                        onClose: () => setItemDropdownOpen(false),
+                        onOpen: () => setItemDropdownOpen(true),
+                      })
+                    }
                     placeholder="Search item code or name"
                     autoComplete="off"
                   />
@@ -1123,16 +1324,17 @@ export function DamageStockForm({
                     aria-label="Damage item suggestions"
                   >
                     <div className="st-dropdown-header" aria-hidden="true">
-                      <span>Matching items</span>
+                      <span>Matching items (Enter to select)</span>
                       <span className="st-dropdown-count">{itemSuggestions.length}</span>
                     </div>
-                    {itemSuggestions.map((item) => (
+                    {itemSuggestions.map((item, idx) => (
                       <button
                         key={item.code}
                         type="button"
                         role="option"
-                        aria-selected={itemCode === item.code}
-                        className="st-dropdown-option"
+                        aria-selected={itemCode === item.code || idx === activeItemIndex}
+                        className={`st-dropdown-option${idx === activeItemIndex ? " is-active" : ""}`}
+                        onMouseEnter={() => setActiveItemIndex(idx)}
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => handleSelectItem(item)}
                       >
@@ -1149,7 +1351,13 @@ export function DamageStockForm({
             <div className="st-table-wrap">
               <table
                 className={`st-table ds-items-table${
-                  screenMode === "find" ? " is-find-view" : ""
+                  screenMode === "find"
+                    ? " is-find-view"
+                    : screenMode === "view"
+                      ? " is-view-mode"
+                      : screenMode === "pending"
+                        ? " is-pending-mode"
+                        : ""
                 }`}
               >
                 <thead>
@@ -1167,6 +1375,9 @@ export function DamageStockForm({
                         <th className="ds-col-serial">Serial No</th>
                         <th className="ds-col-complaint">Complaint No</th>
                         <th className="ds-col-date">Complaint Date</th>
+                        {(screenMode === "view" || screenMode === "pending") && (
+                          <th className="ds-col-return-date">Return Date</th>
+                        )}
                         <th className="ds-col-reason">Reason</th>
                       </>
                     )}
@@ -1180,6 +1391,7 @@ export function DamageStockForm({
                         <td className="ds-col-delete">
                           <Button
                             variant="plain"
+                            tabIndex={-1}
                             className="st-remove-btn"
                             aria-label={`Delete damage item ${row.itemName}`}
                             disabled={areFieldsDisabled}
@@ -1206,25 +1418,11 @@ export function DamageStockForm({
 
                       {screenMode !== "find" && (
                         <td className="ds-col-status">
-                          <Select
-                            className="st-grid-select"
-                            aria-label={`Status for ${row.itemName}`}
-                            value={row.status}
-                            disabled={areFieldsDisabled}
-                            onChange={(event) =>
-                              updateRowField(
-                                row.lineId,
-                                "status",
-                                event.target.value as DamageStockRow["status"]
-                              )
-                            }
-                          >
-                            {damageStatuses.map((status) => (
-                              <option key={status} value={status}>
-                                {status}
-                              </option>
-                            ))}
-                          </Select>
+                          <span className="ds-status-value">
+                            {screenMode === "view" || screenMode === "pending"
+                              ? row.rawStatus || row.status || "-"
+                              : row.status || "Pending"}
+                          </span>
                         </td>
                       )}
 
@@ -1237,6 +1435,7 @@ export function DamageStockForm({
 
                       <td className="ds-col-qty">
                         <Input
+                          id={`ds-qty-${row.lineId}`}
                           type="number"
                           min="0.01"
                           className="st-qty-input"
@@ -1303,6 +1502,24 @@ export function DamageStockForm({
                               }
                             />
                           </td>
+                          {(screenMode === "view" || screenMode === "pending") && (
+                            <td className="ds-col-return-date">
+                              <Input
+                                type="date"
+                                className="st-grid-date-input"
+                                aria-label={`Return Date for ${row.itemName}`}
+                                value={row.returnDate ?? ""}
+                                disabled={areFieldsDisabled}
+                                onChange={(event) =>
+                                  updateRowField(
+                                    row.lineId,
+                                    "returnDate",
+                                    event.target.value
+                                  )
+                                }
+                              />
+                            </td>
+                          )}
                           <td className="ds-col-reason">
                             <Input
                               type="text"
@@ -1325,7 +1542,9 @@ export function DamageStockForm({
                   {!rows.length && (
                     <tr>
                       <td
-                        colSpan={screenMode === "find" ? 4 : isFindOrViewMode ? 9 : 10}
+                        colSpan={
+                          screenMode === "find" ? 4 : screenMode === "pending" ? 11 : 10
+                        }
                         className="st-empty-cell"
                       >
                         <div className="st-empty-inner">
@@ -1366,7 +1585,8 @@ export function DamageStockForm({
                     id="ds-doc-no"
                     value={serialNumber}
                     readOnly={screenMode !== "find"}
-                    disabled={screenMode === "view"}
+                    tabIndex={screenMode === "find" ? undefined : -1}
+                    disabled={screenMode === "view" || screenMode === "pending"}
                     placeholder={
                       screenMode === "find" ? "Enter DocNum" : "Generated on save"
                     }
@@ -1386,7 +1606,7 @@ export function DamageStockForm({
                     disabled={screenMode !== "find" || findLoading}
                   >
                     <Icon name="search" size={13} />{" "}
-                    {findLoading ? "Finding..." : "Find"}
+                    {findLoading ? "Finding..." : "Find"} <kbd className="st-kbd">F3</kbd>
                   </Button>
                 </div>
               </div>
@@ -1404,7 +1624,7 @@ export function DamageStockForm({
                   <Input
                     id="ds-supplier-code"
                     value={supplierCode}
-                    disabled={areFieldsDisabled}
+                    disabled={areHeaderFieldsDisabled}
                     autoComplete="off"
                     onChange={(event) => {
                       const value = event.target.value;
@@ -1419,11 +1639,17 @@ export function DamageStockForm({
                       }
                     }}
                     onBlur={() => setSupplierDropdownOpen(false)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") {
-                        setSupplierDropdownOpen(false);
-                      }
-                    }}
+                    onKeyDown={(event) =>
+                      handleDropdownKeyNavigation(event, {
+                        isOpen: supplierSearchType === "code" && supplierDropdownOpen,
+                        items: supplierSuggestions,
+                        activeIndex: activeSupplierIndex,
+                        setActiveIndex: setActiveSupplierIndex,
+                        onSelect: handleSelectSupplier,
+                        onClose: () => setSupplierDropdownOpen(false),
+                        onOpen: () => setSupplierDropdownOpen(true),
+                      })
+                    }
                     maxLength={50}
                     placeholder="Search supplier code"
                   />
@@ -1444,13 +1670,17 @@ export function DamageStockForm({
                         <span>Matching suppliers</span>
                         <span className="st-dropdown-count">{supplierSuggestions.length}</span>
                       </div>
-                      {supplierSuggestions.map((supplier) => (
+                      {supplierSuggestions.map((supplier, idx) => (
                         <button
                           key={supplier.supplierCode}
                           type="button"
                           role="option"
-                          aria-selected={supplierCode === supplier.supplierCode}
-                          className="st-dropdown-option"
+                          aria-selected={
+                            supplierCode === supplier.supplierCode ||
+                            idx === activeSupplierIndex
+                          }
+                          className={`st-dropdown-option${idx === activeSupplierIndex ? " is-active" : ""}`}
+                          onMouseEnter={() => setActiveSupplierIndex(idx)}
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={() => handleSelectSupplier(supplier)}
                         >
@@ -1476,7 +1706,7 @@ export function DamageStockForm({
                   <Input
                     id="ds-supplier-name"
                     value={name}
-                    disabled={areFieldsDisabled}
+                    disabled={areHeaderFieldsDisabled}
                     autoComplete="off"
                     onChange={(event) => {
                       const value = event.target.value;
@@ -1491,11 +1721,17 @@ export function DamageStockForm({
                       }
                     }}
                     onBlur={() => setSupplierDropdownOpen(false)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") {
-                        setSupplierDropdownOpen(false);
-                      }
-                    }}
+                    onKeyDown={(event) =>
+                      handleDropdownKeyNavigation(event, {
+                        isOpen: supplierSearchType === "name" && supplierDropdownOpen,
+                        items: supplierSuggestions,
+                        activeIndex: activeSupplierIndex,
+                        setActiveIndex: setActiveSupplierIndex,
+                        onSelect: handleSelectSupplier,
+                        onClose: () => setSupplierDropdownOpen(false),
+                        onOpen: () => setSupplierDropdownOpen(true),
+                      })
+                    }
                     maxLength={100}
                     placeholder="Search supplier name"
                   />
@@ -1516,13 +1752,17 @@ export function DamageStockForm({
                         <span>Matching suppliers</span>
                         <span className="st-dropdown-count">{supplierSuggestions.length}</span>
                       </div>
-                      {supplierSuggestions.map((supplier) => (
+                      {supplierSuggestions.map((supplier, idx) => (
                         <button
                           key={supplier.supplierCode}
                           type="button"
                           role="option"
-                          aria-selected={name === supplier.supplierName}
-                          className="st-dropdown-option"
+                          aria-selected={
+                            name === supplier.supplierName ||
+                            idx === activeSupplierIndex
+                          }
+                          className={`st-dropdown-option${idx === activeSupplierIndex ? " is-active" : ""}`}
+                          onMouseEnter={() => setActiveSupplierIndex(idx)}
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={() => handleSelectSupplier(supplier)}
                         >
@@ -1544,10 +1784,14 @@ export function DamageStockForm({
                     allocatedSerialItemsRef.current = [];
                     setAllocatedSerialItems([]);
                   }}
-                  disabled={fromWarehouseLoading || areFieldsDisabled}
+                  disabled={fromWarehouseLoading || areHeaderFieldsDisabled}
                 >
                   <option value="">
-                    {fromWarehouseLoading ? "Loading..." : "Select Warehouse"}
+                    {fromWarehouseLoading
+                      ? "Loading..."
+                      : screenMode === "add" && fromWarehouses.length > 0
+                        ? "Select Warehouse"
+                        : ""}
                   </option>
                   {fromWarehouse &&
                     !fromWarehouses.some((w) => w.whsCode === fromWarehouse) && (
@@ -1566,10 +1810,14 @@ export function DamageStockForm({
                 <Select
                   value={toWarehouse}
                   onChange={(event) => setToWarehouse(event.target.value)}
-                  disabled={toWarehouseLoading || areFieldsDisabled}
+                  disabled={toWarehouseLoading || areHeaderFieldsDisabled}
                 >
                   <option value="">
-                    {toWarehouseLoading ? "Loading..." : "Select Warehouse"}
+                    {toWarehouseLoading
+                      ? "Loading..."
+                      : screenMode === "add" && toWarehouses.length > 0
+                        ? "Select Warehouse"
+                        : ""}
                   </option>
                   {toWarehouse &&
                     !toWarehouses.some((w) => w.whsCode === toWarehouse) && (
@@ -1588,7 +1836,7 @@ export function DamageStockForm({
                 <Input
                   type="date"
                   value={postingDate}
-                  disabled={areFieldsDisabled}
+                  disabled={areHeaderFieldsDisabled}
                   onChange={(event) => setPostingDate(event.target.value)}
                   required
                 />
@@ -1599,7 +1847,7 @@ export function DamageStockForm({
                 <Input
                   type="date"
                   value={documentDate}
-                  disabled={areFieldsDisabled}
+                  disabled={areHeaderFieldsDisabled}
                   onChange={(event) => setDocumentDate(event.target.value)}
                   required
                 />
@@ -1626,38 +1874,40 @@ export function DamageStockForm({
                 </Select>
               </label>
 
-              <div className="form-field st-field">
-                <Button
-                  type="button"
-                  variant="primary"
-                  className="st-serial-btn st-panel-primary-btn"
-                  onClick={createSerial}
-                  disabled={serialGridLoading || areFieldsDisabled}
-                >
-                  <Icon name="grid" size={14} />
-                  {serialGridLoading
-                    ? "Loading..."
-                    : allocatedSerialItems.length > 0
-                      ? `Serial (${allocatedSerialItems.length})`
-                      : "Serial"}
-                </Button>
-              </div>
+              <div className="form-field st-field st-field-full">
+                <div className="ds-action-btn-row">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    className="st-serial-btn st-panel-primary-btn ds-serial-btn"
+                    onClick={createSerial}
+                    disabled={serialGridLoading || areFieldsDisabled}
+                  >
+                    <Icon name="grid" size={14} />
+                    {serialGridLoading
+                      ? "Loading..."
+                      : allocatedSerialItems.length > 0
+                        ? `Serial (${allocatedSerialItems.length})`
+                        : "Serial"}
+                    <kbd className="st-kbd">F7</kbd>
+                  </Button>
 
-              <div className="form-field st-field">
-                <Button
-                  type="button"
-                  variant="primary"
-                  className={`st-transport-trigger st-panel-primary-btn${
-                    hasRemarksOrReference ? " has-values" : ""
-                  }`}
-                  onClick={() => setRemarksPopupOpen(true)}
-                >
-                  <Icon name="clipboard" size={14} />
-                  <span>Remarks &amp; Reference</span>
-                  {hasRemarksOrReference && (
-                    <span className="st-trigger-dot" aria-hidden="true" />
-                  )}
-                </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    className={`st-transport-trigger st-panel-primary-btn ds-remarks-btn${
+                      hasRemarksOrReference ? " has-values" : ""
+                    }`}
+                    onClick={() => setRemarksPopupOpen(true)}
+                  >
+                    <Icon name="clipboard" size={14} />
+                    <span>Remarks &amp; Reference</span>
+                    {hasRemarksOrReference && (
+                      <span className="st-trigger-dot" aria-hidden="true" />
+                    )}
+                    <kbd className="st-kbd">F8</kbd>
+                  </Button>
+                </div>
               </div>
 
               <div className="form-field st-field st-field-full">
@@ -1666,9 +1916,13 @@ export function DamageStockForm({
                   variant="primary"
                   className="st-panel-primary-btn"
                   onClick={showPendingDamageStock}
-                  disabled={areFieldsDisabled}
+                  disabled={areHeaderFieldsDisabled || findLoading}
                 >
-                  <Icon name="clock" size={14} /> Pending DamageStock
+                  <Icon name="clock" size={14} />{" "}
+                  {findLoading && popupSource === "pending"
+                    ? "Loading..."
+                    : "Pending DamageStock"}{" "}
+                  <kbd className="st-kbd">F9</kbd>
                 </Button>
               </div>
             </div>
@@ -1679,24 +1933,23 @@ export function DamageStockForm({
           <Button
             type="button"
             variant="secondary"
-            onClick={isFindOrViewMode ? resetFormFields : onCancel}
+            onClick={screenMode !== "add" ? resetFormFields : onCancel}
           >
-            Cancel
+            Cancel <kbd className="st-kbd">F4</kbd>
           </Button>
-          {isFindOrViewMode ? (
-            <Button
-              type="button"
-              disabled={screenMode !== "view" || !foundDocEntry || findResponseLoading}
-              onClick={() => window.print()}
-            >
-              <Icon name="receipt" size={16} /> Print
-            </Button>
-          ) : (
+          {screenMode === "pending" ? (
             <Button type="submit" disabled={saving}>
               <Icon name="check" size={16} />{" "}
-              {saving ? "Saving..." : "Add Damage Stock"}
+              {saving ? "Updating..." : "Update"}{" "}
+              <kbd className="st-kbd">F5</kbd>
             </Button>
-          )}
+          ) : screenMode === "add" ? (
+            <Button type="submit" disabled={saving}>
+              <Icon name="check" size={16} />{" "}
+              {saving ? "Saving..." : "Add Damage Stock"}{" "}
+              <kbd className="st-kbd">F5</kbd>
+            </Button>
+          ) : null}
         </div>
       </FormTabs>
 
@@ -2065,7 +2318,7 @@ export function DamageStockForm({
             }
           }}
         >
-          <div className="st-serial-dialog st-transport-dialog">
+          <div className="st-serial-dialog st-transport-dialog ds-remarks-dialog">
             <div className="st-serial-header">
               <div className="st-serial-title-group">
                 <div className="st-serial-icon">
@@ -2090,19 +2343,17 @@ export function DamageStockForm({
             </div>
 
             <div className="st-transport-dialog-body">
-              <div className="stock-transfer-transport">
-                <div className="st-transport-grid">
-                  <label className="form-field st-field st-field-full">
-                    <span>Reference</span>
-                    <Input
-                      value={reference}
-                      disabled={areFieldsDisabled}
-                      onChange={(event) => setReference(event.target.value)}
-                      maxLength={100}
-                      placeholder="Enter reference number"
-                    />
-                  </label>
-                </div>
+              <div className="ds-remarks-stack">
+                <label className="form-field st-field">
+                  <span>Reference</span>
+                  <Input
+                    value={reference}
+                    disabled={areFieldsDisabled}
+                    onChange={(event) => setReference(event.target.value)}
+                    maxLength={100}
+                    placeholder="Enter reference number"
+                  />
+                </label>
 
                 <div className="st-remarks-wrap">
                   <label className="form-field st-field">
@@ -2156,21 +2407,27 @@ export function DamageStockForm({
           className="st-serial-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Find Damage Stock"
+          aria-label={
+            popupSource === "pending" ? "Pending Damage Stock" : "Find Damage Stock"
+          }
           onClick={(event) => {
             if (event.target === event.currentTarget) {
               setFindPopupOpen(false);
             }
           }}
         >
-          <div className="st-serial-dialog st-find-dialog">
+          <div className="st-serial-dialog st-find-dialog ds-find-dialog">
             <div className="st-serial-header">
               <div className="st-serial-title-group">
                 <div className="st-serial-icon">
-                  <Icon name="search" size={18} />
+                  <Icon name={popupSource === "pending" ? "clock" : "search"} size={18} />
                 </div>
                 <div>
-                  <h4>Find Damage Stock</h4>
+                  <h4>
+                    {popupSource === "pending"
+                      ? "Pending Damage Stock"
+                      : "Find Damage Stock"}
+                  </h4>
                   <p>Search and select a document, then click OK to load details</p>
                 </div>
               </div>
@@ -2207,9 +2464,30 @@ export function DamageStockForm({
                         <Icon name="search" size={14} />
                       </span>
                       <Input
-                        placeholder="Search DocNum, DocEntry, warehouse, series..."
+                        placeholder="Search DocNum, DocEntry, supplier, warehouse, series..."
                         value={findSearchQuery}
                         onChange={(event) => setFindSearchQuery(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (filteredFindResults.length === 0) return;
+                          const idx = filteredFindResults.findIndex(
+                            (r) => r.docEntry === selectedFindDocEntry
+                          );
+                          if (event.key === "ArrowDown") {
+                            event.preventDefault();
+                            const next = filteredFindResults[(idx + 1) % filteredFindResults.length];
+                            if (next) setSelectedFindDocEntry(next.docEntry);
+                          } else if (event.key === "ArrowUp") {
+                            event.preventDefault();
+                            const prev =
+                              filteredFindResults[
+                                (idx - 1 + filteredFindResults.length) % filteredFindResults.length
+                              ];
+                            if (prev) setSelectedFindDocEntry(prev.docEntry);
+                          } else if (event.key === "Enter" && selectedFindDocEntry) {
+                            event.preventDefault();
+                            void handleConfirmFindSelection();
+                          }
+                        }}
                         autoFocus
                       />
                     </div>
@@ -2217,13 +2495,15 @@ export function DamageStockForm({
                 </div>
 
                 <div className="st-serial-table-box">
-                  <table className="st-serial-table st-find-table">
+                  <table className="st-serial-table st-find-table ds-find-table">
                     <thead>
                       <tr>
                         <th>Select</th>
                         <th>Doc Entry</th>
                         <th>Doc Num</th>
                         <th>Doc Date</th>
+                        <th>Supplier Code</th>
+                        <th>Supplier Name</th>
                         <th>From Whs</th>
                         <th>To Whs</th>
                         <th>Series</th>
@@ -2258,6 +2538,8 @@ export function DamageStockForm({
                               <strong>{item.docNum}</strong>
                             </td>
                             <td>{formatPopupDisplayDate(item.docDate)}</td>
+                            <td title={item.supplierCode}>{item.supplierCode || "-"}</td>
+                            <td title={item.supplierName}>{item.supplierName || "-"}</td>
                             <td>{item.fromWhs}</td>
                             <td>{item.toWhs}</td>
                             <td>{item.seriesName || "-"}</td>
@@ -2266,7 +2548,7 @@ export function DamageStockForm({
                       })}
                       {!filteredFindResults.length && (
                         <tr>
-                          <td colSpan={7} className="st-serial-empty">
+                          <td colSpan={9} className="st-serial-empty">
                             No damage stock records found.
                           </td>
                         </tr>

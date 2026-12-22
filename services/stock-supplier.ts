@@ -163,7 +163,6 @@ export async function fillStockWarehouse(
     const params = new URLSearchParams({
         userId,
     });
-    debugger;
     const response = await fetch(
         `${API_ROUTES.apiBaseUrl}/api/StockTransfer/FillStockWarehouse?${params}`,
         {
@@ -180,7 +179,35 @@ export async function fillStockWarehouse(
         throw new Error("Failed to load warehouses.");
     }
 
-    return response.json();
+    const raw = await response.json();
+    const list = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.data)
+            ? raw.data
+            : [];
+
+    return list
+        .map((item: unknown) => {
+            if (typeof item === "string") {
+                return { whsCode: item.trim() };
+            }
+            const record = (item ?? {}) as Record<string, unknown>;
+            return {
+                whsCode: readField(
+                    record,
+                    "whsCode",
+                    "WhsCode",
+                    "warehouseCode",
+                    "WarehouseCode",
+                    "code",
+                    "Code"
+                ).trim(),
+            };
+        })
+        .filter(
+            (item: StockWarehouse) =>
+                item.whsCode.length > 0 && item.whsCode.toLowerCase() !== "null"
+        );
 }
 
 

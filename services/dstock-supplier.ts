@@ -456,6 +456,81 @@ export async function getStockTransferBatchDetails(
         .filter((batch) => batch.BatchNumber !== "" && batch.Quantity > 0);
 }
 
+export type DamageBatchDetailsRequest = {
+    FromWhs: string;
+    DocEntry: string | null;
+    VisOrder: string;
+    ToWhs: string;
+    ItemCode: string;
+    Mode: "ADD" | "Update";
+    Quantity: number;
+};
+
+export async function getDamageStockBatchDetails(
+    request: DamageBatchDetailsRequest
+): Promise<StockTransferBatchPayload[]> {
+    const url = API_ROUTES.DamageStockTransfer.batchNumbers;
+
+    console.log("Damage Batch Details URL:", url);
+    console.log("Damage Batch Details Request:", request);
+
+    const response = await fetch(url, {
+        method: "POST",
+        headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            "ngrok-skip-browser-warning": "true",
+        },
+        body: JSON.stringify(request),
+    });
+
+    const responseText = await response.text();
+
+    if (!response.ok) {
+        console.error("Damage Batch Details API Error:", responseText);
+        throw new Error(
+            responseText ||
+                `Failed to load damage batch details (HTTP ${response.status}).`
+        );
+    }
+
+    if (!responseText.trim()) {
+        return [];
+    }
+
+    const result = JSON.parse(responseText) as BatchDetailsResponse;
+
+    console.log("Damage Batch Details Response:", result);
+
+    if (
+        !Array.isArray(result) &&
+        (result?.status === false || result?.success === false)
+    ) {
+        throw new Error(result.message || "Failed to load damage batch details.");
+    }
+
+    const rows = Array.isArray(result) ? result : (result?.data ?? []);
+
+    return rows
+        .map((row) => {
+            const record = row as Record<string, unknown>;
+            const batchNumber = String(
+                record.BatchNumber ??
+                    record.batchNumber ??
+                    record.DistNumber ??
+                    record.distNumber ??
+                    ""
+            ).trim();
+            const quantity = Number(record.Quantity ?? record.quantity ?? 0);
+
+            return {
+                BatchNumber: batchNumber,
+                Quantity: Number.isFinite(quantity) ? quantity : 0,
+            };
+        })
+        .filter((batch) => batch.BatchNumber !== "" && batch.Quantity > 0);
+}
+
 export type StockTransferSerialNumberPayload = {
     InternalSerialNumber: string;
     ManufacturerSerialNumber: string;
@@ -498,6 +573,44 @@ export type StockTransferSavePayload = {
     StockTransferLines: StockTransferLinePayload[];
 };
 
+export type DamageStockTransferLinePayload = {
+    ItemCode: string;
+    ItemName: string;
+    Quantity: string;
+    WarehouseCode: string;
+    VisOrder: string | null;
+    Status: string | null;
+    ReturnDate: string | null;
+    ComplaintDate: string | null;
+    ComplaintNo: string | null;
+    FromWarehouseCode: string;
+    Reason: string | null;
+    LineId: string | null;
+    U_SerialNo: string | null;
+    BatchNumbers: StockTransferBatchPayload[];
+    SerialNumbers: StockTransferSerialNumberPayload[];
+};
+
+export type DamageStockTransferSavePayload = {
+    CardCode: string | null;
+    CardName: string | null;
+    DocNum: string | null;
+     DocEntry: string | null;
+    DocDate: string;
+    FromWarehouse: string;
+    ToWarehouse: string;
+    Brand: string | null;
+    Reffered: string | null;
+    Comments: string | null;
+    U_InvDN: string | null;
+    U_InvDE: string | null;
+    TaxDate: string;
+    userId: string | null;
+    userName: string | null;
+    password: string | null;
+    StockTransferLines: DamageStockTransferLinePayload[];
+};
+
 export type StockTransferSaveResponse = {
     success: boolean;
     docEntry: string;
@@ -506,7 +619,7 @@ export type StockTransferSaveResponse = {
 };
 
 export async function saveStockTransfer(
-    payload: StockTransferSavePayload,
+    payload: StockTransferSavePayload | DamageStockTransferSavePayload,
     endpointUrl: string = API_ROUTES.StockTransfer.save
 ): Promise<StockTransferSaveResponse> {
     const url = endpointUrl;
@@ -572,6 +685,126 @@ export async function saveStockTransfer(
     };
 }
 
+export type DamageStockTransferSaveResponse = StockTransferSaveResponse & {
+    stockDocEntry: string;
+    stockDocNum: string;
+    stockMessage: string;
+    damageStockDocEntry: string;
+    damageStockDocNum: string;
+    damageStockMessage: string;
+};
+
+export async function saveDamageStockTransfer(
+    payload: DamageStockTransferSavePayload,
+    endpointUrl: string = API_ROUTES.DamageStockTransfer.save
+): Promise<DamageStockTransferSaveResponse> {
+    const url = endpointUrl;
+
+    console.log("Damage Stock Save URL:", url);
+    console.log("Damage Stock Save Payload:", payload);
+
+    const response = await fetch(url, {
+        method: "POST",
+        headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            "ngrok-skip-browser-warning": "true",
+        },
+        body: JSON.stringify(payload),
+    });
+
+    const responseText = await response.text();
+    let parsed: Record<string, unknown> = {};
+
+    if (responseText.trim()) {
+        try {
+            const json = JSON.parse(responseText);
+            if (json && typeof json === "object" && !Array.isArray(json)) {
+                parsed = json as Record<string, unknown>;
+            }
+        } catch {
+            if (!response.ok) {
+                throw new Error(responseText.trim());
+            }
+            return {
+                success: true,
+                docEntry: "",
+                docNum: "",
+                message: responseText.trim(),
+                stockDocEntry: "",
+                stockDocNum: "",
+                stockMessage: "",
+                damageStockDocEntry: "",
+                damageStockDocNum: "",
+                damageStockMessage: "",
+            };
+        }
+    }
+
+    const rawSuccess =
+        parsed.success ?? parsed.Success ?? parsed.status ?? parsed.Status;
+    const stockDocEntry = readField(parsed, "stockDocEntry", "StockDocEntry").trim();
+    const stockDocNum = readField(parsed, "stockDocNum", "StockDocNum").trim();
+    const stockMessage = readField(parsed, "stockMessage", "StockMessage").trim();
+    const damageStockDocEntry = readField(
+        parsed,
+        "damageStockDocEntry",
+        "DamageStockDocEntry"
+    ).trim();
+    const damageStockDocNum = readField(
+        parsed,
+        "damageStockDocNum",
+        "DamageStockDocNum"
+    ).trim();
+    const damageStockMessage = readField(
+        parsed,
+        "damageStockMessage",
+        "DamageStockMessage"
+    ).trim();
+    const fallbackMessage = String(
+        parsed.message ??
+            parsed.Message ??
+            parsed.error ??
+            parsed.title ??
+            responseText ??
+            ""
+    ).trim();
+
+    const messageParts: string[] = [];
+    if (stockMessage || stockDocNum) {
+        messageParts.push(
+            `Stock Transfer${stockDocNum ? ` (${stockDocNum})` : ""}: ${stockMessage || "Processed"}`
+        );
+    }
+    if (damageStockMessage || damageStockDocNum) {
+        messageParts.push(
+            `Damage Stock${damageStockDocNum ? ` (${damageStockDocNum})` : ""}: ${damageStockMessage || "Processed"}`
+        );
+    }
+
+    const combinedMessage = messageParts.join("\n") || fallbackMessage;
+
+    if (!response.ok || rawSuccess === false) {
+        throw new Error(
+            combinedMessage ||
+                `Damage stock transfer posting failed (HTTP ${response.status}).`
+        );
+    }
+
+    return {
+        success: rawSuccess === undefined ? true : Boolean(rawSuccess),
+        docEntry: damageStockDocEntry || stockDocEntry,
+        docNum: damageStockDocNum || stockDocNum,
+        message: combinedMessage || "Damage stock transfer saved successfully.",
+        stockDocEntry,
+        stockDocNum,
+        stockMessage,
+        damageStockDocEntry,
+        damageStockDocNum,
+        damageStockMessage,
+    };
+}
+
 export type DSStockTransferHeader = {
     docEntry: string;
     docNum: string;
@@ -594,6 +827,7 @@ export type DSStockTransferHeader = {
 
 export type DSStockTransferItem = {
     lineId: string;
+    visOrder?: string;
     itemCode: string;
     description: string;
     inStock: string;
@@ -604,6 +838,7 @@ export type DSStockTransferItem = {
     serialNo?: string;
     complaintNo?: string;
     complaintDate?: string;
+    returnDate?: string;
     reason?: string;
 };
 
@@ -637,13 +872,37 @@ function parseStockTransferResponse(raw: Record<string, unknown>): DSStockTransf
         ? {
               docEntry: readField(rawHeader, "docEntry", "DocEntry"),
               docNum: readField(rawHeader, "docNum", "DocNum"),
-              docDate: readField(rawHeader, "docDate", "DocDate"),
-              cardCode: readField(rawHeader, "cardCode", "CardCode"),
-              cardName: readField(rawHeader, "cardName", "CardName"),
-              fromWarehouse: readField(rawHeader, "fromWarehouse", "FromWarehouse"),
-              toWarehouse: readField(rawHeader, "toWarehouse", "ToWarehouse"),
+              docDate: readField(rawHeader, "docDate", "DocDate", "u_DocDt", "U_DocDt"),
+              cardCode: readField(
+                  rawHeader,
+                  "cardCode",
+                  "CardCode",
+                  "supplierCode",
+                  "SupplierCode"
+              ),
+              cardName: readField(
+                  rawHeader,
+                  "cardName",
+                  "CardName",
+                  "supplierName",
+                  "SupplierName"
+              ),
+              fromWarehouse: readField(
+                  rawHeader,
+                  "fromWarehouse",
+                  "FromWarehouse",
+                  "fromWhs",
+                  "FromWhs"
+              ),
+              toWarehouse: readField(
+                  rawHeader,
+                  "toWarehouse",
+                  "ToWarehouse",
+                  "toWhs",
+                  "ToWhs"
+              ),
               dueDate: readField(rawHeader, "dueDate", "DueDate"),
-              comments: readField(rawHeader, "comments", "Comments"),
+              comments: readField(rawHeader, "comments", "Comments", "remarks", "Remarks"),
               seriesName: readField(rawHeader, "seriesName", "SeriesName"),
               vehicleNo: readField(rawHeader, "vehicleNo", "VehicleNo"),
               driverName: readField(rawHeader, "driverName", "DriverName"),
@@ -651,13 +910,32 @@ function parseStockTransferResponse(raw: Record<string, unknown>): DSStockTransf
               modeofTransp: readField(rawHeader, "modeofTransp", "ModeofTransp"),
               licenseNo: readField(rawHeader, "licenseNo", "LicenseNo"),
               brand: readField(rawHeader, "brand", "Brand", "u_Brand", "U_Brand"),
-              reference: readField(rawHeader, "reference", "Reference", "u_Ref", "U_Ref"),
+              reference: readField(
+                  rawHeader,
+                  "reference",
+                  "Reference",
+                  "refNo",
+                  "RefNo",
+                  "u_RefNo",
+                  "U_RefNo",
+                  "u_Ref",
+                  "U_Ref"
+              ),
           }
         : null;
 
     const items: DSStockTransferItem[] = Array.isArray(rawItems)
         ? rawItems.map((item) => ({
-              lineId: readField(item, "lineID", "LineID", "lineId", "LineId"),
+              lineId: readField(
+                  item,
+                  "lineID",
+                  "LineID",
+                  "lineId",
+                  "LineId",
+                  "visOrder",
+                  "VisOrder"
+              ),
+              visOrder: readField(item, "visOrder", "VisOrder"),
               itemCode: readField(item, "itemCode", "ItemCode", "product", "Product"),
               description: readField(
                   item,
@@ -672,8 +950,27 @@ function parseStockTransferResponse(raw: Record<string, unknown>): DSStockTransf
               baseLine: readField(item, "baseLine", "BaseLine"),
               status: readField(item, "status", "Status"),
               serialNo: readField(item, "serialNo", "SerialNo", "u_SerialNo", "U_SerialNo"),
-              complaintNo: readField(item, "complaintNo", "ComplaintNo", "u_CompNo", "U_CompNo"),
-              complaintDate: readField(item, "complaintDate", "ComplaintDate", "u_CompDate", "U_CompDate"),
+              complaintNo: readField(
+                  item,
+                  "complaintNo",
+                  "ComplaintNo",
+                  "complainNo",
+                  "ComplainNo",
+                  "u_CompNo",
+                  "U_CompNo"
+              ),
+              complaintDate: readField(
+                  item,
+                  "complaintDate",
+                  "ComplaintDate",
+                  "complainSate",
+                  "ComplainSate",
+                  "complainDate",
+                  "ComplainDate",
+                  "u_CompDate",
+                  "U_CompDate"
+              ),
+              returnDate: readField(item, "returnDate", "ReturnDate"),
               reason: readField(item, "reason", "Reason", "u_Reason", "U_Reason"),
           }))
         : [];
@@ -735,6 +1032,85 @@ export type StockFindPopupItem = {
     toWhs: string;
     seriesName: string;
 };
+
+export type DamageStockFindPopupItem = StockFindPopupItem & {
+    supplierCode: string;
+    supplierName: string;
+};
+
+export async function findDamageStockPopup(
+    docNum: string,
+    userId: string,
+    custCode: string,
+    custName: string,
+    brand: string,
+    type: "Find" | "damage",
+    endpointUrl: string = API_ROUTES.DamageStockTransfer.findPopup
+): Promise<DamageStockFindPopupItem[]> {
+    const trimmedDocNum = docNum.trim();
+    const trimmedCustCode = custCode.trim();
+    const trimmedCustName = custName.trim();
+    const trimmedBrand = brand.trim();
+
+    const params = new URLSearchParams({
+        docNum: trimmedDocNum || "null",
+        UserID: userId,
+        CustCode: trimmedCustCode || "null",
+        CustNam: trimmedCustName || "null",
+        Brand: trimmedBrand || "null",
+        type,
+    });
+
+    const url = `${endpointUrl}?${params.toString()}`;
+
+    const response = await fetch(url, {
+        method: "GET",
+        headers: {
+            Accept: "application/json",
+            "ngrok-skip-browser-warning": "true",
+        },
+        cache: "no-store",
+    });
+
+    const responseText = await response.text();
+
+    if (!response.ok) {
+        throw new Error(
+            responseText.trim() ||
+                `Failed to load damage stock list (HTTP ${response.status}).`
+        );
+    }
+
+    const raw = responseText.trim() ? JSON.parse(responseText) : [];
+    const list = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.data)
+            ? raw.data
+            : [];
+
+    return (list as Array<Record<string, unknown>>).map((row) => ({
+        docEntry: readField(row, "docEntry", "DocEntry"),
+        docNum: readField(row, "docNum", "DocNum"),
+        docDate: readField(row, "docDate", "DocDate", "u_DocDt", "U_DocDt"),
+        fromWhs: readField(row, "fromWhs", "FromWhs", "fromWarehouse", "FromWarehouse"),
+        toWhs: readField(row, "toWhs", "ToWhs", "toWarehouse", "ToWarehouse"),
+        seriesName: readField(row, "seriesName", "SeriesName"),
+        supplierCode: readField(
+            row,
+            "supplierCode",
+            "SupplierCode",
+            "cardCode",
+            "CardCode"
+        ),
+        supplierName: readField(
+            row,
+            "supplierName",
+            "SupplierName",
+            "cardName",
+            "CardName"
+        ),
+    }));
+}
 
 export async function findStockTransferPopup(
     docNum: string,
@@ -906,7 +1282,10 @@ async function fetchDamageWarehouseList(
                 ).trim(),
             };
         })
-        .filter((item: StockWarehouse) => item.whsCode.length > 0);
+        .filter(
+            (item: StockWarehouse) =>
+                item.whsCode.length > 0 && item.whsCode.toLowerCase() !== "null"
+        );
 }
 
 export function fillDamageStockFromWarehouse(userId: string): Promise<StockWarehouse[]> {
@@ -915,6 +1294,73 @@ export function fillDamageStockFromWarehouse(userId: string): Promise<StockWareh
 
 export function fillDamageStockToWarehouse(userId: string): Promise<StockWarehouse[]> {
     return fetchDamageWarehouseList(API_ROUTES.DamageStockTransfer.Tomwhs, userId);
+}
+
+export type DamageStockWarehouseUpdateResult = {
+    frmWhsCode: string;
+    toWhsCode: string;
+};
+
+export async function fillDamageStockWarehouseUpdate(
+    userId: string,
+    frmWhsCode: string,
+    toWhsCode: string
+): Promise<DamageStockWarehouseUpdateResult[]> {
+    const trimmedFrom = frmWhsCode.trim();
+    const trimmedTo = toWhsCode.trim();
+
+    const params = new URLSearchParams({
+        userId,
+        FrmWhsCode: trimmedFrom || "null",
+        ToWhsCode: trimmedTo || "null",
+    });
+
+    const response = await fetch(
+        `${API_ROUTES.DamageStockTransfer.warehouseUpdate}?${params.toString()}`,
+        {
+            method: "GET",
+            headers: {
+                Accept: "application/json",
+                "Content-Type": "application/json",
+                "ngrok-skip-browser-warning": "true",
+            },
+            cache: "no-store",
+        }
+    );
+
+    const responseText = await response.text();
+    if (!response.ok) {
+        throw new Error(
+            responseText.trim() ||
+                `Failed to load updated warehouses (HTTP ${response.status}).`
+        );
+    }
+
+    const raw = responseText.trim() ? JSON.parse(responseText) : [];
+    const list = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.data)
+            ? raw.data
+            : [];
+
+    return (list as Array<Record<string, unknown>>).map((row) => ({
+        frmWhsCode: readField(
+            row,
+            "frmWhsCode",
+            "FrmWhsCode",
+            "fromWhsCode",
+            "FromWhsCode",
+            "fromWarehouse",
+            "FromWarehouse"
+        ).trim(),
+        toWhsCode: readField(
+            row,
+            "toWhsCode",
+            "ToWhsCode",
+            "toWarehouse",
+            "ToWarehouse"
+        ).trim(),
+    }));
 }
 
 export type DamageStockBrand = {
