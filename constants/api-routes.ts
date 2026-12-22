@@ -1,4 +1,4 @@
-const apiBaseUrl = "https://localhost:7130";
+const apiBaseUrl = "https://localhost:7131";
 
 export const API_ROUTES = {
   apiBaseUrl,
@@ -6,6 +6,9 @@ export const API_ROUTES = {
     login: `${apiBaseUrl}/api/login`,
     logout: "/api/auth/logout",
     session: "/api/auth/session",
+  },
+  Common:{
+    GetSerial: `${apiBaseUrl}/api/Common/GetARSerialAllocation`
   },
   StockTransfer: {
     whs: `${apiBaseUrl}/api/StockTransfer/FillStockWarehouse`,
@@ -28,14 +31,15 @@ export const API_ROUTES = {
     GetInvoiceList: `${apiBaseUrl}/api/SalesInvoice/GetInvoiceList`,
     GetItemDetails: `${apiBaseUrl}/api/SalesOrder/GetItemDetails`,
   },
+  calculateTotals: `${apiBaseUrl}/api/SalesOrder/CalculateTotals`,
   customers: "/api/customers/codes",
   customerDetails: "/api/Customers/custCode",
   getSalesEmployee: `${apiBaseUrl}/api/Common/salesEmp`,
 
   // Item search & details API
   searchItems: `${apiBaseUrl}/api/SalesOrder/ItemSearch`,
-  getItemDetails: "/api/Common/select",
-
+  getItemDetails: `${apiBaseUrl}/api/SalesOrder/GetItemDetails`,
+  getBankNames: `${apiBaseUrl}/api/Common/BankName`,
   getGSTType: `${apiBaseUrl}/api/Common/GSTType`,
   getPlaceOfSupply: `${apiBaseUrl}/api/Common/PlaceOfSupply`,
   getDeliveryWarehouses: `${apiBaseUrl}/api/Common/delivery`,
@@ -47,6 +51,7 @@ export const API_ROUTES = {
   getInsType: `${apiBaseUrl}/api/Common/InsType`,
   getCreditType: `${apiBaseUrl}/api/Common/GetCreditType`,
   getApprovalList: `${apiBaseUrl}/api/Common/FillApproval`,
+  getDocumentList: `${apiBaseUrl}/api/Common/GetDocumentList`,
   orders: "/api/orders",
   transactions: "/api/transactions",
   getSOTypes: "/api/Report/",

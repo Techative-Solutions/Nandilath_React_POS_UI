@@ -1734,8 +1734,8 @@ export function SalesOrderForm({
                                   : "Select warehouse"}
                               </option>
                               {deliveryWarehouses.map((warehouse) => (
-                                <option key={warehouse.code} value={warehouse.code}>
-                                  {warehouse.name} ({warehouse.code})
+                                <option key={warehouse.whsCode} value={warehouse.whsCode}>
+                                  {warehouse.whsCode} ({warehouse.whsCode})
                                 </option>
                               ))}
                             </Select>

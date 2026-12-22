@@ -23,6 +23,7 @@ export default function LoginForm() {
     setSubmitting(true);
 
     try {
+      debugger;
       await login({ userName, password });
       saveAuthCredentials({ userName, password });
       try {
