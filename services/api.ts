@@ -179,8 +179,8 @@ export interface TaxCodeOption{
   Name: string;
 }
 export interface FinanceTypeOption{
-  Code: string;
-  Name: string;
+  code: string;
+  name: string;
 }
 export function createTransaction(
   kind: TransactionKind,
