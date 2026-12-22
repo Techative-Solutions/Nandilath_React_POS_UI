@@ -297,3 +297,67 @@ export function getTaxCodes(userId: string){
     `${apiUrl(`${API_ROUTES.getTaxCode}/${encodeURIComponent(userId)}`)}`
   )
 }
+
+export async function isSerialManagedItem(itemCode: string): Promise<boolean> {
+  const trimmedCode = itemCode.trim();
+  if (!trimmedCode) {
+    return false;
+  }
+
+  const params = new URLSearchParams({ itemCode: trimmedCode });
+  const response = await fetch(
+    `${API_ROUTES.serial.getSerialDetails}?${params.toString()}`,
+    {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        "ngrok-skip-browser-warning": "true",
+      },
+      cache: "no-store",
+    }
+  );
+
+  const responseText = await response.text();
+  let parsed: Record<string, unknown> = {};
+
+  if (responseText.trim()) {
+    try {
+      parsed = JSON.parse(responseText) as Record<string, unknown>;
+    } catch {
+      parsed = {};
+    }
+  }
+
+  const rawSuccess = parsed.success ?? parsed.Success;
+  if (!response.ok || rawSuccess === false) {
+    const msg =
+      typeof parsed.message === "string"
+        ? parsed.message
+        : typeof parsed.Message === "string"
+          ? parsed.Message
+          : `Failed to verify serial management for ${trimmedCode} (HTTP ${response.status}).`;
+    throw new Error(msg);
+  }
+
+  const rawFlag = parsed.isSerialManaged ?? parsed.IsSerialManaged;
+  return typeof rawFlag === "boolean"
+    ? rawFlag
+    : String(rawFlag ?? "").toLowerCase() === "true";
+}
+
+export function createSerialManagedChecker() {
+  const cache = new Map<string, Promise<boolean>>();
+  return (itemCode: string): Promise<boolean> => {
+    const key = itemCode.trim().toUpperCase();
+    if (!key) {
+      return Promise.resolve(false);
+    }
+    const existing = cache.get(key);
+    if (existing) {
+      return existing;
+    }
+    const pending = isSerialManagedItem(itemCode.trim());
+    cache.set(key, pending);
+    return pending;
+  };
+}
