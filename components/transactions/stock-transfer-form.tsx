@@ -435,7 +435,11 @@ import { Input, Select } from "@/components/ui/fields";
 import { Icon } from "@/components/ui/icon";
 import { FormTabs } from "@/components/ui/form-tabs";
 import { useToast } from "@/hooks/use-toast";
-import { getAuthCredentials } from "@/services/api";
+import {
+  handleDropdownKeyNavigation,
+  useTransactionShortcuts,
+} from "@/hooks/use-transaction-shortcuts";
+import { createSerialManagedChecker, getAuthCredentials } from "@/services/api";
 import { useEffect, useMemo, useState, useRef, type FormEvent } from "react";
 import {
   searchStockSupplierByName,
@@ -546,8 +550,8 @@ export function StockTransferForm({
   const { notify } = useToast();
   const [supplierCode, setSupplierCode] = useState("");
   const [name, setName] = useState("");
-  const [fromWarehouse, setFromWarehouse] = useState<string>("TCR1-EGD");
-  const [toWarehouse, setToWarehouse] = useState<string>("TCR1-JMJ");
+  const [fromWarehouse, setFromWarehouse] = useState<string>("");
+  const [toWarehouse, setToWarehouse] = useState<string>("");
   const [postingDate, setPostingDate] = useState(currentDate);
   const [documentDate, setDocumentDate] = useState(currentDate);
   const [serialNumber, setSerialNumber] = useState("");
@@ -573,12 +577,14 @@ export function StockTransferForm({
 
   const [itemSuggestions, setItemSuggestions] = useState<StockItem[]>([]);
   const [itemDropdownOpen, setItemDropdownOpen] = useState(false);
+  const [activeItemIndex, setActiveItemIndex] = useState(0);
   const [itemSearchLoading, setItemSearchLoading] = useState(false);
   const [itemDetailsLoading, setItemDetailsLoading] = useState(false);
   const [supplierLoading, setSupplierLoading] = useState(false);
 
   const [supplierDropdownOpen, setSupplierDropdownOpen] =
     useState(false);
+  const [activeSupplierIndex, setActiveSupplierIndex] = useState(0);
 
   const [supplierSearchType, setSupplierSearchType] =
     useState<"code" | "name">("name");
@@ -642,8 +648,8 @@ export function StockTransferForm({
     setSelectedFindDocEntry("");
     setSupplierCode("");
     setName("");
-    setFromWarehouse(warehouses[0]?.whsCode ?? "TCR1-EGD");
-    setToWarehouse(warehouses[1]?.whsCode ?? "TCR1-JMJ");
+    setFromWarehouse(warehouses[0]?.whsCode ?? "");
+    setToWarehouse(warehouses[1]?.whsCode ?? "");
     setPostingDate(currentDate);
     setDocumentDate(currentDate);
     setSerialNumber("");
@@ -731,6 +737,7 @@ export function StockTransferForm({
 
         if (!cancelled) {
           setItemSuggestions(result);
+          setActiveItemIndex(0);
           setItemDropdownOpen(result.length > 0);
         }
       } catch (error) {
@@ -766,15 +773,17 @@ export function StockTransferForm({
 
         setWarehouses(result);
 
-        // Set default warehouse values
         if (result.length > 0) {
           setFromWarehouse(result[0].whsCode);
-
-          if (result.length > 1) {
-            setToWarehouse(result[1].whsCode);
-          }
+          setToWarehouse(result.length > 1 ? result[1].whsCode : "");
+        } else {
+          setFromWarehouse("");
+          setToWarehouse("");
         }
       } catch (error) {
+        setWarehouses([]);
+        setFromWarehouse("");
+        setToWarehouse("");
         console.error("Warehouse loading error:", error);
         notify("Unable to load warehouses.", "error");
       } finally {
@@ -787,22 +796,21 @@ export function StockTransferForm({
   useEffect(() => {
     async function loadModeOfTransport() {
       try {
-        setWarehouseLoading(true);
+        setModeOfTransportLoading(true);
 
         const result = await fillModeOfTransport();
 
         setModeOfTransportoptions(result);
 
-        // Set default warehouse values
+        // Set default mode of transport value
         if (result.length > 0) {
           setModeOfTransport(result[0].mode);
-
         }
       } catch (error) {
-        console.error("Warehouse loading error:", error);
-        notify("Unable to load warehouses.", "error");
+        console.error("Mode of transport loading error:", error);
+        notify("Unable to load modes of transport.", "error");
       } finally {
-        setWarehouseLoading(false);
+        setModeOfTransportLoading(false);
       }
     }
 
@@ -1178,6 +1186,7 @@ export function StockTransferForm({
       }
 
       setSupplierSuggestions(result);
+      setActiveSupplierIndex(0);
       setSupplierDropdownOpen(result.length > 0);
     } catch (error) {
       console.error("Supplier search error:", error);
@@ -1456,29 +1465,113 @@ export function StockTransferForm({
     onFindTransfer(record);
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (screenMode !== "add") {
-      return;
+  async function validateStockTransfer(): Promise<boolean> {
+    const trimmedFromWhs = fromWarehouse.trim();
+    const trimmedToWhs = toWarehouse.trim();
+
+    if (!trimmedFromWhs) {
+      notify("Please select From Whs.", "error");
+      return false;
     }
-    if (fromWarehouse === toWarehouse) {
-      notify("Choose different source and destination warehouses.", "warning");
-      return;
+
+    if (!trimmedToWhs) {
+      notify("Please select To Whs.", "error");
+      return false;
     }
-    if (!rows.length || rows.some((row) =>
-      !row.itemCode.trim() || !row.itemName.trim() ||
-      !Number.isFinite(row.quantity) || row.quantity <= 0,
-    )) {
-      notify("Add at least one item and check each transfer quantity.", "warning");
-      return;
+
+    if (trimmedFromWhs === trimmedToWhs) {
+      notify("Must select Different From and To Warehouse", "error");
+      return false;
     }
+
+    if (rows.length === 0 || !rows[0]?.itemCode?.trim()) {
+      notify("Must select atleast one product", "error");
+      return false;
+    }
+
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i];
+      if (!row.itemCode.trim()) {
+        continue;
+      }
+
+      const lineId = row.lineId || i + 1;
+      const curQty = Number(row.quantity);
+      const curStk = Number(row.inStock);
+
+      if (!Number.isFinite(curQty) || curQty <= 0) {
+        notify(`Must give Qty > 0 in LineId : ${lineId}`, "error");
+        return false;
+      }
+
+      if (curQty > (Number.isFinite(curStk) ? curStk : 0)) {
+        notify(`Given Qty Exceed InStock in LineId : ${lineId}`, "error");
+        return false;
+      }
+    }
+
     if (!postingDate || !documentDate) {
-      notify("Choose valid posting and document dates.", "warning");
+      notify("Choose valid posting and document dates.", "error");
+      return false;
+    }
+
+    const trimmedInTransit = inTransitDocumentNumber.trim();
+    if (trimmedInTransit.length > 0) {
+      let resolvedDocEntry = inTransitDocEntry.trim();
+
+      if (!resolvedDocEntry) {
+        try {
+          const transitLookup = await getDSStockTransferResponse(
+            trimmedInTransit,
+            "1"
+          );
+          if (
+            transitLookup.status.toLowerCase() === "success" &&
+            transitLookup.header?.docEntry
+          ) {
+            resolvedDocEntry = transitLookup.header.docEntry.trim();
+            setInTransitDocEntry(resolvedDocEntry);
+          }
+        } catch {
+          // If the InTransit lookup fails or has no matching OWTR DocEntry, skip DE-dependent checks
+        }
+      }
+
+      if (resolvedDocEntry.length > 0) {
+        if (!supplierCode.trim()) {
+          setSupplierCode("");
+          setName("");
+          notify("Kindly Select Supplier Code Related With This Branch", "error");
+          return false;
+        }
+
+        if (trimmedToWhs.length < 4) {
+          notify("Kindly Select To Warehouse Related With This Branch", "error");
+          return false;
+        }
+
+        if (trimmedFromWhs.toUpperCase() !== "INTRANS") {
+          notify("Kindly Select From Warehouse - INTRANS", "error");
+          return false;
+        }
+      }
+    }
+
+    return true;
+  }
+
+  async function submit(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    if (screenMode !== "add") {
       return;
     }
 
     setSaving(true);
     try {
+      const isValid = await validateStockTransfer();
+      if (!isValid) {
+        return;
+      }
       const usedAllocationIndices = new Set<number>();
 
       const userId = "1";
@@ -1522,16 +1615,21 @@ export function StockTransferForm({
         };
       });
 
+      const checkSerialManaged = createSerialManagedChecker();
+
       const StockTransferLines = await Promise.all(
         matchedLines.map(async ({ row, matchedAllocation }) => {
-          const batchNumbers = await getStockTransferBatchDetails({
-            FromWhs: fromWarehouse,
-            InTransNo: inTransitDocumentNumber.trim(),
-            BaseEntry: String(row.baseEntry ?? ""),
-            BaseLineId: String(row.baseLine ?? ""),
-            ItemCode: row.itemCode,
-            Quantity: Number(row.quantity),
-          });
+          const [batchNumbers, serialManaged] = await Promise.all([
+            getStockTransferBatchDetails({
+              FromWhs: fromWarehouse,
+              InTransNo: inTransitDocumentNumber.trim(),
+              BaseEntry: String(row.baseEntry ?? ""),
+              BaseLineId: String(row.baseLine ?? ""),
+              ItemCode: row.itemCode,
+              Quantity: Number(row.quantity),
+            }),
+            checkSerialManaged(row.itemCode),
+          ]);
 
           return {
             ItemCode: row.itemCode,
@@ -1542,13 +1640,13 @@ export function StockTransferForm({
             U_DStkLine: null,
             U_SerialNo: null,
             BatchNumbers: batchNumbers,
-            SerialNumbers: (matchedAllocation?.serialNumbers ?? []).map(
-              (serial) => ({
-                InternalSerialNumber: String(serial.DistNumber ?? ""),
-                ManufacturerSerialNumber: String(serial.SysNumber ?? ""),
-                Quantity: "1",
-              })
-            ),
+            SerialNumbers: serialManaged
+              ? (matchedAllocation?.serialNumbers ?? []).map((serial) => ({
+                  InternalSerialNumber: String(serial.DistNumber ?? ""),
+                  ManufacturerSerialNumber: String(serial.SysNumber ?? ""),
+                  Quantity: "1",
+                }))
+              : [],
           };
         })
       );
@@ -1586,10 +1684,13 @@ export function StockTransferForm({
       resetFormFields();
     } catch (error) {
       console.error("Stock transfer save error:", error);
-      notify(
-        error instanceof Error ? error.message : "Unable to save stock transfer.",
-        "error"
-      );
+      const message =
+        error instanceof Error ? error.message : "Unable to save stock transfer.";
+      if (message.includes("Supplier Code Related With This Branch")) {
+        setSupplierCode("");
+        setName("");
+      }
+      notify(message, "error");
     } finally {
       setSaving(false);
     }
@@ -1625,6 +1726,51 @@ export function StockTransferForm({
     remarks.trim()
   );
 
+  useTransactionShortcuts({
+    hasOpenModal: serialPopupOpen || transportPopupOpen || findPopupOpen,
+    onEscape: () => {
+      setSerialPopupOpen(false);
+      setTransportPopupOpen(false);
+      setFindPopupOpen(false);
+    },
+    onSearch: enterFindMode,
+    onFind: () => {
+      if (screenMode === "find") {
+        if (!findLoading) void handleFindPopup();
+      } else {
+        enterFindMode();
+      }
+    },
+    onCancel: () => {
+      if (isFindOrViewMode) {
+        resetFormFields();
+      } else {
+        onCancel();
+      }
+    },
+    onSave: () => {
+      if (screenMode === "add" && !saving) {
+        void submit();
+      }
+    },
+    onFocusItemSearch: () => {
+      if (areFieldsDisabled) return;
+      const input = document.getElementById("stock-item-search");
+      if (input instanceof HTMLInputElement) {
+        input.focus();
+        input.select();
+      }
+    },
+    onSerial: () => {
+      if (!serialGridLoading && !areFieldsDisabled) {
+        void createSerial();
+      }
+    },
+    onRemarks: () => {
+      setTransportPopupOpen(true);
+    },
+  });
+
   return (
     <form noValidate className="grpo-form stock-transfer-form" onSubmit={submit}>
       <FormTabs>
@@ -1658,7 +1804,7 @@ export function StockTransferForm({
               className={`st-hero-search-btn${isFindOrViewMode ? " is-active" : ""}`}
               onClick={enterFindMode}
             >
-              <Icon name="search" size={13} /> Search
+              <Icon name="search" size={13} /> Search <kbd className="st-kbd">F2</kbd>
             </Button>
           </div>
         </div>
@@ -1707,7 +1853,9 @@ export function StockTransferForm({
               </label>
 
               <div className="form-field st-field st-inline-field st-autocomplete">
-                <label htmlFor="stock-item-search">Find Item</label>
+                <label htmlFor="stock-item-search">
+                  Find Item <kbd className="st-kbd">F6</kbd>
+                </label>
                 <div
                   className={`st-input-wrap${itemSearchLoading || itemDetailsLoading ? " has-status" : ""
                     }`}
@@ -1722,6 +1870,7 @@ export function StockTransferForm({
                     onChange={(event) => {
                       setItemQuery(event.target.value);
                       setItemCode("");
+                      setActiveItemIndex(0);
                     }}
                     onFocus={() => {
                       if (itemSuggestions.length > 0) {
@@ -1729,11 +1878,17 @@ export function StockTransferForm({
                       }
                     }}
                     onBlur={() => setItemDropdownOpen(false)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") {
-                        setItemDropdownOpen(false);
-                      }
-                    }}
+                    onKeyDown={(event) =>
+                      handleDropdownKeyNavigation(event, {
+                        isOpen: itemDropdownOpen,
+                        items: itemSuggestions,
+                        activeIndex: activeItemIndex,
+                        setActiveIndex: setActiveItemIndex,
+                        onSelect: (selected) => void handleSelectItem(selected),
+                        onClose: () => setItemDropdownOpen(false),
+                        onOpen: () => setItemDropdownOpen(true),
+                      })
+                    }
                     placeholder="Search item code or name"
                     autoComplete="off"
                   />
@@ -1751,16 +1906,17 @@ export function StockTransferForm({
                     aria-label="Item suggestions"
                   >
                     <div className="st-dropdown-header" aria-hidden="true">
-                      <span>Matching items</span>
+                      <span>Matching items (Enter to select)</span>
                       <span className="st-dropdown-count">{itemSuggestions.length}</span>
                     </div>
-                    {itemSuggestions.map((item) => (
+                    {itemSuggestions.map((item, idx) => (
                       <button
                         key={item.code}
                         type="button"
                         role="option"
-                        aria-selected={itemCode === item.code}
-                        className="st-dropdown-option"
+                        aria-selected={itemCode === item.code || idx === activeItemIndex}
+                        className={`st-dropdown-option${idx === activeItemIndex ? " is-active" : ""}`}
+                        onMouseEnter={() => setActiveItemIndex(idx)}
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => handleSelectItem(item)}
                       >
@@ -1794,6 +1950,7 @@ export function StockTransferForm({
                         <td>
                           <Button
                             variant="plain"
+                            tabIndex={-1}
                             className="st-remove-btn"
                             aria-label={`Delete transfer item ${row.itemName}`}
                             disabled={areFieldsDisabled}
@@ -1899,6 +2056,7 @@ export function StockTransferForm({
                     id="st-doc-no"
                     value={serialNumber}
                     readOnly={screenMode !== "find"}
+                    tabIndex={screenMode === "find" ? undefined : -1}
                     disabled={screenMode === "view"}
                     placeholder={
                       screenMode === "find" ? "Enter DocNum" : "Generated on save"
@@ -1919,7 +2077,7 @@ export function StockTransferForm({
                     disabled={screenMode !== "find" || findLoading}
                   >
                     <Icon name="search" size={13} />{" "}
-                    {findLoading ? "Finding..." : "Find"}
+                    {findLoading ? "Finding..." : "Find"} <kbd className="st-kbd">F3</kbd>
                   </Button>
                 </div>
               </div>
@@ -1954,11 +2112,17 @@ export function StockTransferForm({
                       }
                     }}
                     onBlur={() => setSupplierDropdownOpen(false)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") {
-                        setSupplierDropdownOpen(false);
-                      }
-                    }}
+                    onKeyDown={(event) =>
+                      handleDropdownKeyNavigation(event, {
+                        isOpen: supplierSearchType === "code" && supplierDropdownOpen,
+                        items: supplierSuggestions,
+                        activeIndex: activeSupplierIndex,
+                        setActiveIndex: setActiveSupplierIndex,
+                        onSelect: handleSelectSupplier,
+                        onClose: () => setSupplierDropdownOpen(false),
+                        onOpen: () => setSupplierDropdownOpen(true),
+                      })
+                    }
                     maxLength={50}
                     placeholder="Search supplier code"
                   />
@@ -1975,13 +2139,17 @@ export function StockTransferForm({
                         <span>Matching suppliers</span>
                         <span className="st-dropdown-count">{supplierSuggestions.length}</span>
                       </div>
-                      {supplierSuggestions.map((supplier) => (
+                      {supplierSuggestions.map((supplier, idx) => (
                         <button
                           key={supplier.supplierCode}
                           type="button"
                           role="option"
-                          aria-selected={supplierCode === supplier.supplierCode}
-                          className="st-dropdown-option"
+                          aria-selected={
+                            supplierCode === supplier.supplierCode ||
+                            idx === activeSupplierIndex
+                          }
+                          className={`st-dropdown-option${idx === activeSupplierIndex ? " is-active" : ""}`}
+                          onMouseEnter={() => setActiveSupplierIndex(idx)}
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={() => handleSelectSupplier(supplier)}
                         >
@@ -2027,11 +2195,17 @@ export function StockTransferForm({
                       }
                     }}
                     onBlur={() => setSupplierDropdownOpen(false)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") {
-                        setSupplierDropdownOpen(false);
-                      }
-                    }}
+                    onKeyDown={(event) =>
+                      handleDropdownKeyNavigation(event, {
+                        isOpen: supplierSearchType === "name" && supplierDropdownOpen,
+                        items: supplierSuggestions,
+                        activeIndex: activeSupplierIndex,
+                        setActiveIndex: setActiveSupplierIndex,
+                        onSelect: handleSelectSupplier,
+                        onClose: () => setSupplierDropdownOpen(false),
+                        onOpen: () => setSupplierDropdownOpen(true),
+                      })
+                    }
                     maxLength={100}
                     placeholder="Search supplier name"
                   />
@@ -2048,13 +2222,17 @@ export function StockTransferForm({
                         <span>Matching suppliers</span>
                         <span className="st-dropdown-count">{supplierSuggestions.length}</span>
                       </div>
-                      {supplierSuggestions.map((supplier) => (
+                      {supplierSuggestions.map((supplier, idx) => (
                         <button
                           key={supplier.supplierCode}
                           type="button"
                           role="option"
-                          aria-selected={name === supplier.supplierName}
-                          className="st-dropdown-option"
+                          aria-selected={
+                            name === supplier.supplierName ||
+                            idx === activeSupplierIndex
+                          }
+                          className={`st-dropdown-option${idx === activeSupplierIndex ? " is-active" : ""}`}
+                          onMouseEnter={() => setActiveSupplierIndex(idx)}
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={() => handleSelectSupplier(supplier)}
                         >
@@ -2080,7 +2258,11 @@ export function StockTransferForm({
                   disabled={warehouseLoading || areFieldsDisabled}
                 >
                   <option value="">
-                    {warehouseLoading ? "Loading..." : "Select Warehouse"}
+                    {warehouseLoading
+                      ? "Loading..."
+                      : screenMode === "add" && warehouses.length > 0
+                        ? "Select Warehouse"
+                        : ""}
                   </option>
                   {fromWarehouse &&
                     !warehouses.some((w) => w.whsCode === fromWarehouse) && (
@@ -2102,7 +2284,11 @@ export function StockTransferForm({
                   disabled={warehouseLoading || areFieldsDisabled}
                 >
                   <option value="">
-                    {warehouseLoading ? "Loading..." : "Select Warehouse"}
+                    {warehouseLoading
+                      ? "Loading..."
+                      : screenMode === "add" && warehouses.length > 0
+                        ? "Select Warehouse"
+                        : ""}
                   </option>
                   {toWarehouse &&
                     !warehouses.some((w) => w.whsCode === toWarehouse) && (
@@ -2182,6 +2368,7 @@ export function StockTransferForm({
                     : allocatedSerialItems.length > 0
                       ? `Serial (${allocatedSerialItems.length})`
                       : "Serial"}
+                  <kbd className="st-kbd">F7</kbd>
                 </Button>
               </div>
 
@@ -2197,6 +2384,7 @@ export function StockTransferForm({
                   {hasTransportDetails && (
                     <span className="st-trigger-dot" aria-hidden="true" />
                   )}
+                  <kbd className="st-kbd">F8</kbd>
                 </Button>
               </div>
             </div>
@@ -2210,7 +2398,7 @@ export function StockTransferForm({
             variant="secondary"
             onClick={isFindOrViewMode ? resetFormFields : onCancel}
           >
-            Cancel
+            Cancel <kbd className="st-kbd">F4</kbd>
           </Button>
           {isFindOrViewMode ? (
             <Button
@@ -2223,7 +2411,8 @@ export function StockTransferForm({
           ) : (
             <Button type="submit" disabled={saving}>
               <Icon name="check" size={16} />{" "}
-              {saving ? "Saving..." : "Add Stock Transfer"}
+              {saving ? "Saving..." : "Add Stock Transfer"}{" "}
+              <kbd className="st-kbd">F5</kbd>
             </Button>
           )}
         </div>
@@ -2799,6 +2988,27 @@ export function StockTransferForm({
                         placeholder="Search DocNum, DocEntry, warehouse, series..."
                         value={findSearchQuery}
                         onChange={(event) => setFindSearchQuery(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (filteredFindResults.length === 0) return;
+                          const idx = filteredFindResults.findIndex(
+                            (r) => r.docEntry === selectedFindDocEntry
+                          );
+                          if (event.key === "ArrowDown") {
+                            event.preventDefault();
+                            const next = filteredFindResults[(idx + 1) % filteredFindResults.length];
+                            if (next) setSelectedFindDocEntry(next.docEntry);
+                          } else if (event.key === "ArrowUp") {
+                            event.preventDefault();
+                            const prev =
+                              filteredFindResults[
+                                (idx - 1 + filteredFindResults.length) % filteredFindResults.length
+                              ];
+                            if (prev) setSelectedFindDocEntry(prev.docEntry);
+                          } else if (event.key === "Enter" && selectedFindDocEntry) {
+                            event.preventDefault();
+                            void handleConfirmFindSelection();
+                          }
+                        }}
                         autoFocus
                       />
                     </div>

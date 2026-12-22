@@ -496,7 +496,11 @@ export default function TransactionPage({ kind, mode = "list" }: TransactionPage
   const total = records.reduce((sum, record) => sum + record.amount, 0);
   const currentDate = '2026-12-14';
   const isSinglePageEntry =
-    isCreatePage && (kind === "stock-transfer" || kind === "damage-stock");
+    isCreatePage &&
+    (kind === "stock-transfer" ||
+      kind === "damage-stock" ||
+      kind === "goods-receipt" ||
+      kind === "grpo");
 
   return (
     <div className={`app-shell${isSinglePageEntry ? " st-single-page-shell" : ""}`}>
@@ -509,11 +513,20 @@ export default function TransactionPage({ kind, mode = "list" }: TransactionPage
               ? "Stock Transfer"
               : kind === "damage-stock"
                 ? "Damage Stock"
-                : isCreatePage
-                  ? config.createLabel
-                  : undefined
+                : kind === "goods-receipt"
+                  ? "Goods Receipt"
+                  : kind === "grpo"
+                    ? "GRPO"
+                    : isCreatePage
+                      ? config.createLabel
+                      : undefined
           }
-          hideBreadcrumbPrefix={kind === "stock-transfer" || kind === "damage-stock"}
+          hideBreadcrumbPrefix={
+            kind === "stock-transfer" ||
+            kind === "damage-stock" ||
+            kind === "goods-receipt" ||
+            kind === "grpo"
+          }
         />
         <div
           className={`dashboard-content transaction-content ${isCreatePage ? "transaction-entry-content" : ""}${isCreatePage && kind === "invoice" ? " sales-invoice-entry-content" : ""}${isSinglePageEntry ? " st-single-page-content" : ""}`}

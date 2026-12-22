@@ -199,6 +199,14 @@ export type GRPORow = {
   unitCost: number;
   taxCode: string;
   warehouse: string;
+  taxPercent?: number;
+  cashDiscount?: number;
+  discount1?: number;
+  discount2?: number;
+  discount3?: number;
+  discount4?: number;
+  branchStock?: number;
+  warehouseStock?: number;
 };
 
 export type GRPODetails = {
@@ -313,6 +321,11 @@ export type GoodsReceiptRow = {
   quantity: number;
   unitCost: number;
   warehouse: string;
+  inStock?: number;
+  branchStock?: string;
+  baseKey?: string;
+  baseLine?: string;
+  serialNo?: string;
 };
 
 export type GoodsReceiptDetails = {
@@ -326,6 +339,9 @@ export type GoodsReceiptDetails = {
   total: number;
   reference: string;
   remarks: string;
+  docEntry?: string;
+  docNum?: string;
+  serialAllocations?: StockTransferSerialAllocation[];
 };
 
 export type DamageStockRow = {
@@ -335,12 +351,15 @@ export type DamageStockRow = {
   inStock?: number;
   quantity: number;
   status: "Damaged" | "Pending" | "Approved" | "Written off";
+  rawStatus?: string;
   serialNo?: string;
   complaintNo?: string;
   complaintDate?: string;
+  returnDate?: string;
   reason?: string;
   baseEntry?: string;
   baseLine?: string;
+  visOrder?: string;
 };
 
 export type DamageStockDetails = {
