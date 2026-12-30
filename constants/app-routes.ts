@@ -24,6 +24,7 @@ export const APP_ROUTES = {
   inventoryCounts: "/inventory/counts",
   newInventoryCount: "/inventory/counts/new",
   reports: "/reports",
+
   
   anchors: {
     overview: "#overview",

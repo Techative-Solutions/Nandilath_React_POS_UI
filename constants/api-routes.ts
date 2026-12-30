@@ -1,4 +1,6 @@
+
 const apiBaseUrl = "https://localhost:7139";
+
 
 export const API_ROUTES = {
   apiBaseUrl,
@@ -93,4 +95,14 @@ export const API_ROUTES = {
     minCharacters: 2,
     debounceMs: 300,
   },
+
+  
+  APCreditNote: {
+    searchSupplier: `${apiBaseUrl}/api/APCreditNote/SearchSupplierByCode`,
+
+    supplierDetails: `${apiBaseUrl}/api/APCreditNote/GetSupplierDetails`,
+
+    shipFromList: `${apiBaseUrl}/api/APCreditNote/GetAPShipFromList`,
+  },
+
 } as const;
