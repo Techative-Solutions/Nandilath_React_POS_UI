@@ -1,4 +1,9 @@
-const apiBaseUrl = "https://localhost:44339";
+
+
+
+const apiBaseUrl = "https://localhost:7139";
+
+
 
 export const API_ROUTES = {
   apiBaseUrl,
@@ -48,6 +53,19 @@ export const API_ROUTES = {
     fillAPShipFrom: `${apiBaseUrl}/api/GRPO/FillAPShipFrom`,
     fillAPTaxCode: `${apiBaseUrl}/api/GRPO/FillAPTaxCode`,
     fillAPWarehouse: `${apiBaseUrl}/api/GRPO/FillAPWarehouse`,
+    searchStockItems: `${apiBaseUrl}/api/GRPO/SearchStockItems`,
+    getStockItemDetails: `${apiBaseUrl}/api/GRPO/GetStockItemDetails`,
+    getAPFreightDetails: `${apiBaseUrl}/api/GRPO/GetAPFreightDetails`,
+    getAPFreightTaxTotal: `${apiBaseUrl}/api/GRPO/GetAPFreightTaxTotal`,
+    getCopyFromFreightTax: `${apiBaseUrl}/api/GRPO/GetCopyFromFreightTax`,
+    callFreight: `${apiBaseUrl}/api/GRPO/CallFreight`,
+    getTaxRate: `${apiBaseUrl}/api/GRPO/GetTaxRate`,
+    saveFreight: `${apiBaseUrl}/api/GRPO/SaveFreight`,
+    fillAPFreightTaxCode: `${apiBaseUrl}/api/GRPO/FillAPFreightTaxCode`,
+    findPopup: `${apiBaseUrl}/api/GRPO/FindPoup`,
+    findGRPOResponse: `${apiBaseUrl}/api/GRPO/FindGRPOResponse`,
+    getGRPOBatchDetails: `${apiBaseUrl}/api/GRPO/GetGRPOBatchDetails`,
+    create: `${apiBaseUrl}/api/GRPO/GRPOCreation`,
   },
   serial: {
     getSerialDetails: `${apiBaseUrl}/api/StockTransfer/IsSerialManagedItem`,
@@ -93,4 +111,14 @@ export const API_ROUTES = {
     minCharacters: 2,
     debounceMs: 300,
   },
+
+  
+  APCreditNote: {
+    searchSupplier: `${apiBaseUrl}/api/APCreditNote/SearchSupplierByCode`,
+
+    supplierDetails: `${apiBaseUrl}/api/APCreditNote/GetSupplierDetails`,
+
+    shipFromList: `${apiBaseUrl}/api/APCreditNote/GetAPShipFromList`,
+  },
+
 } as const;

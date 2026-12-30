@@ -207,6 +207,9 @@ export type GRPORow = {
   discount4?: number;
   branchStock?: number;
   warehouseStock?: number;
+  baseKey?: string;
+  baseLine?: string;
+  baseType?: string;
 };
 
 export type GRPODetails = {
