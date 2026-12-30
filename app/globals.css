@@ -10717,3 +10717,785 @@ label .st-kbd,
   margin: 0;
   padding: 0;
 }
+.dashboard-content:has(.apcn-shell) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.apcn-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 8px 12px 6px;
+  overflow: hidden;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 11.5px;
+}
+
+.apcn-shell input,
+.apcn-shell select {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  background: #fff;
+  color: #1f2924;
+  border: 1px solid #d0dbd4;
+  border-radius: 6px;
+  font-size: 11px;
+}
+.apcn-shell input[readonly] { background: #f3f6f4; }
+
+.apcn-topbar,
+.apcn-actions,
+.apcn-card {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+}
+
+.apcn-topbar,
+.apcn-actions,
+.apcn-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+}
+
+.apcn-topbar-group,
+.apcn-search-wrap,
+.apcn-pair,
+.apcn-actions-left,
+.apcn-actions-right,
+.apcn-einvoice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.apcn-search-wrap input { width: 150px; }
+
+.apcn-pill,
+.apcn-stat {
+  padding: 4px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--green-soft);
+  color: var(--green-dark);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Table card on the left, details on the right */
+.apcn-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2.8fr) minmax(320px, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 8px;
+  min-height: 0;
+}
+
+.apcn-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.apcn-card-head { border-bottom: 1px solid var(--line); }
+.apcn-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--green-dark);
+  font-weight: 700;
+}
+.apcn-badge {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--green);
+  color: #fff;
+}
+
+.apcn-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted-dark);
+}
+
+/* One-line entry row */
+.apcn-item-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+}
+.apcn-item-entry .apcn-field {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.apcn-item-entry .apcn-choose { width: 200px; }
+.apcn-item-entry .apcn-find { flex: 1; }
+.apcn-item-entry .apcn-qty { width: 100px; }
+.apcn-choose .global-select,
+.apcn-find input { flex: 1; }
+
+/* Tall scrolling table */
+.apcn-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 10px 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.apcn-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.apcn-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 34px;
+  padding: 0 6px;
+  background: var(--green);
+  color: #fff;
+  font-size: 9px;
+  text-align: left;
+}
+.apcn-table td {
+  height: 30px;
+  padding: 1px 3px;
+  border-bottom: 1px solid var(--line);
+}
+.apcn-table th:nth-child(1) { width: 6%; }
+.apcn-table th:nth-child(2) { width: 6%; }
+.apcn-table th:nth-child(3) { width: 12%; }
+.apcn-table th:nth-child(4) { width: 22%; }
+.apcn-table th:nth-child(5) { width: 8%; }
+.apcn-table th:nth-child(6) { width: 11%; }
+.apcn-table th:nth-child(7) { width: 12%; }
+.apcn-table th:nth-child(8) { width: 13%; }
+.apcn-table th:nth-child(9) { width: 10%; }
+.apcn-num { text-align: right; font-weight: 700; }
+.apcn-empty { height: 60px; text-align: center; color: var(--muted); }
+
+.apcn-ref-strip {
+  display: grid;
+  grid-template-columns: 1fr 1fr 2fr;
+  gap: 8px;
+  padding: 4px 10px 8px;
+}
+
+/* Right panel */
+.apcn-right-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 10px;
+}
+.apcn-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px 8px;
+}
+.apcn-span-2 { grid-column: span 2; }
+.apcn-pair > .global-select { flex: 0 0 90px; }
+.apcn-totals {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-strong);
+}
+.apcn-sum-row {
+  display: grid;
+  grid-template-columns: 1fr 160px;
+  align-items: center;
+}
+.apcn-grand-total {
+  display: flex;
+  justify-content: space-between;
+  color: var(--green-dark);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* Buttons */
+.apcn-btn,
+.apcn-item-entry > button {
+  background: var(--green);
+  border: 1px solid var(--green);
+  color: #fff;
+}
+.apcn-btn {
+  min-width: 100px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.apcn-btn:hover { background: var(--green-dark); }
+.apcn-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.apcn-einvoice { white-space: nowrap; font-weight: 700; }
+
+
+/* No page scroll; height is set by the component */
+html:has(.apcn-shell),
+body:has(.apcn-shell) { overflow: hidden; }
+.dashboard-content:has(.apcn-shell) { overflow: hidden; min-height: 0; }
+.apcn-shell { box-sizing: border-box; grid-template-rows: auto minmax(0, 1fr) auto; }
+.apcn-grid { grid-template-columns: minmax(0, 2.6fr) minmax(340px, 1fr); }
+.apcn-einvoice .global-select { width: 110px; }
+
+/* Right panel: details, then amounts in two columns */
+.apcn-right-body { padding: 6px 10px; overflow-y: auto; }
+.apcn-meta-grid { gap: 3px 8px; }
+.apcn-shell .apcn-right-body input,
+.apcn-shell .apcn-right-body select { height: 26px; }
+.apcn-amounts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px 8px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line-strong);
+}
+.apcn-amounts > :last-child { grid-column: span 2; }
+
+/* ADD at the far right, like Stock Transfer */
+.apcn-actions-left { flex-direction: row-reverse; }
+
+/* Right panel: three columns, everything visible, no scroll */
+.apcn-shell .apcn-grid { grid-template-columns: minmax(0, 2fr) minmax(430px, 1fr); }
+.apcn-shell .apcn-right-body { overflow: hidden; }
+.apcn-shell .apcn-meta-grid,
+.apcn-shell .apcn-amounts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.apcn-shell .apcn-amounts > :last-child { grid-column: span 3; }
+.apcn-shell .apcn-pair > .global-select { flex: 0 0 64px; }
+.apcn-shell .apcn-pair input { min-width: 0; }
+
+/* Shorter screens: tighter fields */
+@media (max-height: 760px) {
+  .apcn-shell .apcn-right-body input,
+  .apcn-shell .apcn-right-body select { height: 21px; }
+  .apcn-shell .apcn-right-body { padding: 3px 10px; }
+  .apcn-shell .apcn-right-body .apcn-field { gap: 0; font-size: 9px; }
+  .apcn-shell .apcn-meta-grid,
+  .apcn-shell .apcn-amounts { row-gap: 1px; }
+  .apcn-shell .apcn-amounts { margin-top: 3px; padding-top: 3px; }
+  .apcn-shell .apcn-right-body button { height: 21px; min-height: 0; }
+  .apcn-shell .apcn-card-head { padding-block: 3px; }
+}
+/* Bigger letters; Total box same size as the others */
+.apcn-shell { font-size: 13px; }
+.apcn-shell .apcn-amounts > :last-child { grid-column: auto; }
+.apcn-shell .apcn-field { font-size: 12px; }
+.apcn-shell input,
+.apcn-shell select,
+.apcn-shell .apcn-right-body input,
+.apcn-shell .apcn-right-body select { font-size: 13px; }
+.apcn-shell .apcn-table th { font-size: 11px; }
+.apcn-shell .apcn-card-title,
+.apcn-shell .apcn-btn { font-size: 14px; }
+.apcn-shell .apcn-pair > .global-select { flex: 0 0 80px; }
+
+@media (max-height: 760px) {
+  .apcn-shell .apcn-field,
+  .apcn-shell .apcn-right-body .apcn-field { font-size: 10.5px; line-height: 1.2; }
+  .apcn-shell .apcn-right-body input,
+  .apcn-shell .apcn-right-body select { height: 22px; font-size: 12px; }
+}
+/* Space between the field rows */
+.apcn-shell .apcn-meta-grid,
+.apcn-shell .apcn-amounts { row-gap: 9px; }
+
+.apcn-shell .apcn-right-body .apcn-field {
+  gap: 3px;
+  line-height: 1.3;
+}
+
+/* Stop app-wide input styles making boxes overlap */
+.apcn-shell .apcn-right-body input,
+.apcn-shell .apcn-right-body select {
+  min-height: 0;
+  height: 26px;
+  margin: 0;
+}
+
+.apcn-shell .apcn-right-body .global-select {
+  min-height: 0;
+  height: 26px;
+}
+
+@media (max-height: 760px) {
+  .apcn-shell .apcn-meta-grid,
+  .apcn-shell .apcn-amounts { row-gap: 4px; }
+  .apcn-shell .apcn-right-body input,
+  .apcn-shell .apcn-right-body select,
+  .apcn-shell .apcn-right-body .global-select { height: 22px; }
+}
+/* Table header: no overlapping */
+.apcn-shell .apcn-table th,
+.apcn-shell .apcn-table td {
+  padding-left: 8px;
+  padding-right: 8px;
+  overflow: hidden;
+}
+
+.apcn-shell .apcn-table th {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 10px;
+}
+
+.apcn-shell .apcn-table th:nth-child(1) { width: 72px; }  /* Delete */
+.apcn-shell .apcn-table th:nth-child(2) { width: 72px; }  /* Line ID */
+.apcn-shell .apcn-table th:nth-child(3) { width: 13%; }   /* Item code */
+.apcn-shell .apcn-table th:nth-child(4) { width: 19%; }   /* Item name */
+.apcn-shell .apcn-table th:nth-child(5) { width: 8%; }    /* Qty */
+.apcn-shell .apcn-table th:nth-child(6) { width: 11%; }   /* Unit cost */
+.apcn-shell .apcn-table th:nth-child(7) { width: 12%; }   /* Tax code */
+.apcn-shell .apcn-table th:nth-child(8) { width: 13%; }   /* Warehouse */
+.apcn-shell .apcn-table th:nth-child(9) { width: 11%; }   /* Total */
+
+/* Supplier lookup dropdown */
+.apcn-shell .apcn-supplier-input-wrap { position: relative; }
+
+.apcn-shell .apcn-supplier-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  z-index: 50;
+  width: 340px;
+  max-height: 260px;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #d0dbd4;
+  border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+}
+
+/* Keep each box inside the right panel */
+.apcn-shell .is-name  .apcn-supplier-dropdown { left: 0; }
+.apcn-shell .is-code  .apcn-supplier-dropdown { right: 0; }
+.apcn-shell .is-phone .apcn-supplier-dropdown {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.apcn-shell .apcn-supplier-option {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 2px;
+  width: 100%;
+  margin: 0;
+  padding: 7px 10px;
+  background: #fff;
+  border: 0;
+  border-bottom: 1px solid #eef1ef;
+  text-align: left;
+  color: #1f2924;
+  font-size: 12px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.apcn-shell .apcn-supplier-option:hover,
+.apcn-shell .apcn-supplier-option.active { background: #e8f5e9; }
+
+.apcn-shell .apcn-supplier-option strong { color: #1b5e20; }
+.apcn-shell .apcn-supplier-option span { font-weight: 500; }
+.apcn-shell .apcn-supplier-option small {
+  grid-column: 2;
+  color: #6b7a72;
+  font-size: 11px;
+}
+.apcn-shell .apcn-supplier-option small:empty { display: none; }
+
+.apcn-shell .apcn-lookup-loading {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 10px;
+  color: #6b7a72;
+}
+.apcn-item-search {
+  position: relative;
+}
+
+.apcn-item-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  z-index: 1000;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+
+.apcn-item-option {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 9px 12px;
+  text-align: left;
+  background: #fff;
+  border: none;
+  border-bottom: 1px solid #eee;
+  cursor: pointer;
+}
+
+.apcn-item-option:hover {
+  background: #f8edf6;
+}
+
+.apcn-item-option strong {
+  color: #a74a8c;
+}
+
+.apcn-item-option span {
+  color: #333;
+  font-size: 12px;
+}
+/* =========================================
+   AP CREDIT NOTE - GRPO STYLE ITEM SECTION
+   GREEN THEME
+========================================= */
+
+/* Give item section more width */
+.apcn-shell .apcn-grid {
+  grid-template-columns: minmax(0, 2.8fr) minmax(340px, 1fr);
+}
+
+/* Credit note items header */
+.apcn-shell .apcn-card-head {
+  background: #f0f7f3;
+  border-bottom: 1px solid #c9ded2;
+  min-height: 44px;
+}
+
+.apcn-shell .apcn-card-title {
+  color: #205b43;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* Lines and Total Qty */
+.apcn-shell .apcn-stat {
+  background: #ffffff;
+  border: 1px solid #c9ded2;
+  color: #205b43;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+/* Large Choose From and Search Item row */
+.apcn-shell .apcn-item-search-row {
+  display: grid;
+  grid-template-columns: 215px minmax(0, 1fr);
+  align-items: end;
+  gap: 12px;
+  padding: 12px;
+}
+
+.apcn-shell .apcn-item-search-row .apcn-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: #205b43;
+  font-weight: 650;
+}
+
+.apcn-shell .apcn-item-search-row select,
+.apcn-shell .apcn-item-search-row input {
+  height: 40px;
+  min-height: 40px;
+  border: 1px solid #cbdcd2;
+  border-radius: 9px;
+  padding: 0 12px;
+  font-size: 13px;
+  background: #ffffff;
+  color: #1f2924;
+}
+
+.apcn-shell .apcn-item-search-row input:focus,
+.apcn-shell .apcn-item-search-row select:focus {
+  outline: none;
+  border-color: #267653;
+  box-shadow: 0 0 0 3px rgba(38, 118, 83, 0.12);
+}
+
+/* Search input and dropdown */
+.apcn-shell .apcn-search-input-row {
+  position: relative;
+  width: 100%;
+}
+
+.apcn-shell .apcn-search-input-row input {
+  width: 100%;
+}
+
+.apcn-shell .apcn-search-input-row small {
+  position: absolute;
+  right: 12px;
+  top: 13px;
+  color: #267653;
+  font-size: 11px;
+}
+
+/* Green API search dropdown */
+.apcn-shell .apcn-item-dropdown {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  right: 0;
+  z-index: 1000;
+  max-height: 280px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #b8d5c4;
+  border-radius: 9px;
+  box-shadow: 0 8px 22px rgba(25, 75, 50, 0.16);
+}
+
+.apcn-shell .apcn-item-option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 11px 14px;
+  text-align: left;
+  background: #ffffff;
+  border: none;
+  border-bottom: 1px solid #e4eee8;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.apcn-shell .apcn-item-option:hover,
+.apcn-shell .apcn-item-option:focus {
+  background: #e8f5ed;
+}
+
+.apcn-shell .apcn-item-option strong {
+  color: #205b43;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.apcn-shell .apcn-item-option span {
+  color: #45574c;
+  font-size: 12px;
+}
+
+/* Tax Code and Warehouse */
+.apcn-shell .apcn-item-options-row {
+  display: grid;
+  grid-template-columns: 220px 220px minmax(120px, 1fr);
+  align-items: end;
+  gap: 12px;
+  padding: 4px 12px 12px;
+}
+
+.apcn-shell .apcn-item-options-row .apcn-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  color: #205b43;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.apcn-shell .apcn-item-options-row input,
+.apcn-shell .apcn-item-options-row select {
+  height: 36px;
+  min-height: 36px;
+  border: 1px solid #cbdcd2;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+/* Add Item button */
+.apcn-shell .apcn-add-item-row {
+  display: flex;
+  justify-content: flex-end;
+  align-items: end;
+}
+
+.apcn-shell .apcn-add-item-btn {
+  min-width: 125px;
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 8px;
+  background: #205b43 !important;
+  border: 1px solid #205b43 !important;
+  color: #ffffff !important;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 2px 5px rgba(32, 91, 67, 0.18);
+}
+
+.apcn-shell .apcn-add-item-btn:hover {
+  background: #174832 !important;
+  border-color: #174832 !important;
+}
+
+/* Green table header */
+.apcn-shell .apcn-table th {
+  background: #205b43;
+  color: #ffffff;
+  height: 38px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* Table hover */
+.apcn-shell .apcn-table tbody tr:hover {
+  background: #f0f7f3;
+}
+
+/* Green focus on table fields */
+.apcn-shell .apcn-table input:focus,
+.apcn-shell .apcn-table select:focus {
+  border-color: #267653;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(38, 118, 83, 0.1);
+}
+
+/* Empty table message */
+.apcn-shell .apcn-empty {
+  color: #728078;
+  padding: 18px;
+  text-align: center;
+}
+
+/* Responsive */
+@media (max-width: 1000px) {
+  .apcn-shell .apcn-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .apcn-shell .apcn-item-search-row {
+    grid-template-columns: 180px minmax(0, 1fr);
+  }
+
+  .apcn-shell .apcn-item-options-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .apcn-shell .apcn-add-item-row {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 600px) {
+  .apcn-shell .apcn-item-search-row,
+  .apcn-shell .apcn-item-options-row {
+    grid-template-columns: 1fr;
+  }
+
+  .apcn-shell .apcn-add-item-row {
+    grid-column: auto;
+  }
+
+  .apcn-shell .apcn-add-item-btn {
+    width: 100%;
+  }
+}
+
+.apcn-shell .apcn-item-search-row {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr) 130px;
+  align-items: end;
+  gap: 12px;
+  padding: 12px;
+}
+
+.apcn-shell .apcn-item-search-row .apcn-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.apcn-shell .apcn-item-search-row input,
+.apcn-shell .apcn-item-search-row select {
+  height: 40px;
+  font-size: 13px;
+}
+
+.apcn-shell .apcn-add-item-row {
+  display: flex;
+  align-items: end;
+}
+
+.apcn-shell .apcn-add-item-btn {
+  height: 40px;
+  width: 100%;
+  background: #205b43 !important;
+  color: #fff !important;
+  border-radius: 8px;
+}
+
+.apcn-shell .apcn-add-item-btn:hover {
+  background: #174832 !important;
+}
+.apcn-shell .apcn-item-search-row {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 24px;
+  width: 100%;
+  align-items: end;
+}
+
+.apcn-shell .apcn-item-search {
+  width: 100%;
+  min-width: 0;
+}
+
+.apcn-shell .apcn-search-input-row {
+  width: 100%;
+}
+
+.apcn-shell .apcn-search-input-row input {
+  width: 100%;
+  min-width: 0;
+}
+.apcn-shell .apcn-table {
+  font-size: 10px;
+}
+
+.apcn-shell .apcn-table th,
+.apcn-shell .apcn-table td {
+  padding: 4px 3px;
+}
+
+.apcn-shell .apcn-table input,
+.apcn-shell .apcn-table select {
+  font-size: 10px;
+  padding: 3px;
+}
