@@ -6534,7 +6534,7 @@
 //                         align-items: center;
 //                         justify-content: space-between;
 //                         gap: 1px;
-                       
+
 //                     }
 
 //                     .si-summary-title {
@@ -7470,7 +7470,6 @@
 // }
 
 "use client";
-
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import type { CreateBusinessTransactionInput } from "@/types/pos";
@@ -7628,90 +7627,243 @@ export default function SalesInvoicePage({
             console.error("Calculate Totals Error:", error);
         }
     };
+
+    // const handleRowChange = async (
+    //     index: number,
+    //     key: string,
+    //     value: any
+    // ) => {
+    //     const updatedRows = selectedItems.map((row: any, rowIndex: number) => {
+    //         if (rowIndex !== index) return row;
+
+    //         const updated = { ...row };
+
+    //         if (key === "Quantity" || key === "quantity") {
+    //             const qty = Number(value) || 0;
+
+    //             updated.quantity = qty;
+    //             updated.Quantity = qty;
+    //         } else {
+    //             updated[key] = value;
+    //         }
+
+    //         return updated;
+    //     });
+
+    //     setSelectedItems(updatedRows);
+
+    //     // Recalculate totals when quantity, price or discount changes.
+    //     if (
+    //         ["Quantity", "quantity", "Price", "price", "Discount", "discount", "Tax", "tax"]
+    //             .includes(key)
+    //     ) {
+    //         await recalculateTotals(updatedRows);
+    //     }
+    // };
+
+    const totalsRequestId = useRef(0);
+
+    const [totalsLoading, setTotalsLoading] = useState(false);
+
+    const callCalculateTotals = async (
+        rows: InvoiceItemRow[],
+        discountPerc: string = discountPercent,
+        discountAmt: string = discountAmount,
+        paymentRows = addedPayments
+    ) => {
+        const requestId = ++totalsRequestId.current;
+
+        try {
+            setTotalsLoading(true);
+
+            const requestData = {
+                CardCode: customerDetails?.CardCode ?? customerCode,
+
+                Rows: rows,
+
+                DiscountPercent: Number(discountPerc) || 0,
+
+                // IMPORTANT: ASP.NET property is DiscountValue,
+                // not DiscountAmount.
+                DiscountValue: Number(discountAmt) || 0,
+
+                DocMod: "SalesInvoice",
+
+                PaymentRows: paymentRows.map(payment => ({
+                    Type: payment.paymentDetails.Type,
+                    Amount: Number(payment.amount) || 0
+                }))
+            };
+
+            const response = await axios.post(
+                `${API_ROUTES.apiBaseUrl}/api/SalesOrder/CalculateTotals`,
+                requestData
+            );
+
+            // Ignore outdated API responses.
+            if (requestId !== totalsRequestId.current) return;
+
+            const result =
+                response.data?.data ??
+                response.data?.Data ??
+                response.data;
+
+            if (
+                result?.success === false ||
+                result?.Success === false
+            ) {
+                throw new Error(
+                    result?.message ??
+                    result?.Message ??
+                    "Total calculation failed."
+                );
+            }
+
+            const totals =
+                result?.totals ??
+                result?.Totals ??
+                result;
+
+            const updatedTotals = {
+                totalBeforeDiscount: Number(
+                    totals.totalBeforeDiscount ??
+                    totals.TotalBeforeDiscount ?? 0
+                ),
+
+                discountPercent: Number(
+                    totals.discountPercent ??
+                    totals.DiscountPercent ?? 0
+                ),
+
+                discountValue: Number(
+                    totals.discountValue ??
+                    totals.DiscountValue ?? 0
+                ),
+
+                tax: Number(
+                    totals.tax ??
+                    totals.Tax ?? 0
+                ),
+
+                rounding: Number(
+                    totals.rounding ??
+                    totals.Rounding ?? 0
+                ),
+
+                documentTotal: Number(
+                    totals.documentTotal ??
+                    totals.DocumentTotal ?? 0
+                ),
+
+                balanceDue: Number(
+                    totals.balanceDue ??
+                    totals.BalanceDue ?? 0
+                )
+            };
+
+            setDocumentTotals(updatedTotals);
+
+        } catch (error) {
+            console.error("CalculateTotals API error:", error);
+
+        } finally {
+            if (requestId === totalsRequestId.current) {
+                setTotalsLoading(false);
+            }
+        }
+    };
+
+
+
     const handleRowChange = async (
         index: number,
         key: string,
         value: any
     ) => {
-        const updatedRows = selectedItems.map((row: any, rowIndex: number) => {
-            if (rowIndex !== index) return row;
+        const updatedRows = selectedItems.map(
+            (row, rowIndex) => {
+                if (rowIndex !== index) return row;
 
-            const updated = { ...row };
+                const updated = { ...row };
 
-            if (key === "Quantity" || key === "quantity") {
-                const qty = Number(value) || 0;
-
-                updated.quantity = qty;
-                updated.Quantity = qty;
-            } else {
                 updated[key] = value;
-            }
 
-            return updated;
-        });
-
-        setSelectedItems(updatedRows);
-
-        // Recalculate totals when quantity, price or discount changes.
-        if (
-            ["Quantity", "quantity", "Price", "price", "Discount", "discount", "Tax", "tax"]
-                .includes(key)
-        ) {
-            await recalculateTotals(updatedRows);
-        }
-    };
-    const totalsRequestId = useRef(0);
-
-    const callCalculateTotals = async (rows: InvoiceItemRow[]) => {
-        const requestId = ++totalsRequestId.current;
-        try {
-            const response = await axios.post(
-                `${API_ROUTES.apiBaseUrl}/api/SalesOrder/CalculateTotals`,
-                {
-                    CardCode: customerDetails?.CardCode ?? customerCode,
-                    Rows: rows,
-                    DiscountPercent: Number(discountPercent) || 0,
-                    DiscountAmount: Number(discountAmount) || 0,
+                if (
+                    key === "Quantity" ||
+                    key === "quantity"
+                ) {
+                    updated.Quantity = Number(value) || 0;
+                    updated.quantity = Number(value) || 0;
                 }
-            );
 
-            if (requestId !== totalsRequestId.current) return;
-
-            const result = response.data?.data ?? response.data?.Data ?? response.data;
-            const totals = result?.totals ?? result?.Totals ?? result ?? {};
-
-            setDocumentTotals({
-                totalBeforeDiscount: Number(totals.totalBeforeDiscount ?? totals.TotalBeforeDiscount ?? 0),
-                discountPercent: Number(totals.discountPercent ?? totals.DiscountPercent ?? 0),
-                discountValue: Number(totals.discountValue ?? totals.DiscountValue ?? 0),
-                tax: Number(totals.tax ?? totals.Tax ?? 0),
-                rounding: Number(totals.rounding ?? totals.Rounding ?? 0),
-                documentTotal: Number(totals.documentTotal ?? totals.DocumentTotal ?? 0),
-                balanceDue: Number(totals.balanceDue ?? totals.BalanceDue ?? 0),
-            });
-        } catch (error) {
-            console.error("CalculateTotals API error:", error);
-        }
-    };
-
-    const handleUpdateItemField = (rowIndex: number, key: string, value: unknown) => {
-        const updatedRows = selectedItems.map((row, index) => {
-            if (index !== rowIndex) return row;
-            const updated: InvoiceItemRow = { ...row, [key]: value };
-            if (key === "Quantity" || key === "quantity") {
-                const qty = Number(value) || 0;
-                updated.quantity = qty;
-                updated.Quantity = qty;
+                return updated;
             }
-            return updated;
-        });
+        );
 
         setSelectedItems(updatedRows);
 
-        if (key === "Quantity" || key === "quantity") {
+        const calculationFields = [
+            "Quantity",
+            "quantity",
+            "Price",
+            "price",
+            "Tax",
+            "tax",
+            "Discount",
+            "discount",
+            "Cumulative",
+            "cumulative"
+        ];
+
+        if (calculationFields.includes(key)) {
+            await callCalculateTotals(updatedRows);
+        }
+    };
+
+    const handleUpdateItemField = (
+        rowIndex: number,
+        key: string,
+        value: unknown
+    ) => {
+        const updatedRows = selectedItems.map(
+            (row, index) => {
+                if (index !== rowIndex) return row;
+
+                const updated: InvoiceItemRow = {
+                    ...row,
+                    [key]: value
+                };
+
+                if (
+                    key === "Quantity" ||
+                    key === "quantity"
+                ) {
+                    updated.quantity = Number(value) || 0;
+                    updated.Quantity = Number(value) || 0;
+                }
+
+                return updated;
+            }
+        );
+
+        setSelectedItems(updatedRows);
+
+        if (
+            [
+                "Quantity",
+                "quantity",
+                "Price",
+                "price",
+                "Tax",
+                "tax",
+                "Cumulative",
+                "cumulative"
+            ].includes(key)
+        ) {
             void callCalculateTotals(updatedRows);
         }
     };
+
     const [documentTotals, setDocumentTotals] = useState({
         totalBeforeDiscount: 0,
         discountPercent: 0,
@@ -7820,6 +7972,9 @@ export default function SalesInvoicePage({
         InDate?: string | null;
         ItemCode?: string;
         WhsCode?: string;
+        ScanNo?: string;
+        RowNo?: string;
+        ManageBy?: string;
     }>>>({});
     const [serialHeaderRows, setSerialHeaderRows] = useState<Record<string, any>[]>([]);
     const [serialHeaderLoading, setSerialHeaderLoading] = useState(false);
@@ -7938,9 +8093,8 @@ export default function SalesInvoicePage({
                 agingDays: Number(
                     row.AgingDays ?? row.agingDays ?? row.AgeDays ?? row.ageDays ?? 0
                 ) || 0,
-                selected: Boolean(
-                    row.Select ?? row.select ?? row.Selected ?? row.selected ?? false
-                ),
+                // Serial numbers must be explicitly selected by the user.
+                selected: false,
                 SysNumber: row.SysNumber ?? row.sysNumber ?? null,
                 BinEntry: row.BinEntry ?? row.binEntry ?? null,
                 InDate: row.InDate ?? row.inDate ?? null,
@@ -8893,7 +9047,42 @@ export default function SalesInvoicePage({
                         .filter((type: string) => type !== "")
                 );
                 console.log(approvalListResponse.data, "approval list");
-                setApprovalList(approvalListResponse.data);
+
+                let approvalRows: any = approvalListResponse.data;
+                for (let depth = 0; depth < 4; depth += 1) {
+                    if (Array.isArray(approvalRows)) break;
+                    if (!approvalRows || typeof approvalRows !== "object") break;
+
+                    approvalRows =
+                        approvalRows.data ??
+                        approvalRows.Data ??
+                        approvalRows.result ??
+                        approvalRows.Result ??
+                        approvalRows.items ??
+                        approvalRows.Items ??
+                        approvalRows.rows ??
+                        approvalRows.Rows ??
+                        approvalRows;
+                }
+
+                setApprovalList(
+                    Array.isArray(approvalRows)
+                        ? approvalRows
+                            .map((approval: any) => ({
+                                descr: String(
+                                    approval.descr ??
+                                    approval.Descr ??
+                                    approval.DESCR ??
+                                    approval.description ??
+                                    approval.Description ??
+                                    approval.name ??
+                                    approval.Name ??
+                                    ""
+                                ).trim(),
+                            }))
+                            .filter((approval: { descr: string }) => approval.descr !== "")
+                        : []
+                );
                 setInvoiceList(Array.isArray(invoiceListResponse.data) ? invoiceListResponse.data : []);
                 //setInsType((insTypeResponse.data?.data ?? []).map((insType: { Type: string }) => insType.Type));
                 setTaxCode(Array.isArray(taxCodeResponse.data) ? taxCodeResponse.data : []);
@@ -9184,13 +9373,99 @@ export default function SalesInvoicePage({
             : invoiceSummary.grandTotal;
 
         if (!Number.isFinite(documentTotal) || documentTotal <= 0) {
-            setPaymentError("The invoice total must be greater than zero.");
+            showPopup("The invoice total must be greater than zero.", "error");
+            return;
+        }
+
+        // Allow multiple payment modes, but do not save until the complete
+        // invoice amount has been covered by the combined payments.
+        const totalPaid = addedPayments.reduce(
+            (sum, payment) => sum + (Number(payment.amount) || 0),
+            0
+        );
+        if (Math.abs(documentTotal - totalPaid) > 0.01) {
+            const balance = Math.max(0, documentTotal - totalPaid);
+            showPopup(
+                balance > 0
+                    ? `Full payment is required before saving. Paid: ₹${totalPaid.toFixed(2)}. Balance: ₹${balance.toFixed(2)}. You can split the payment across multiple methods.`
+                    : `The total payment (₹${totalPaid.toFixed(2)}) does not match the invoice total (₹${documentTotal.toFixed(2)}). Please correct the payment entries.`,
+                "error"
+            );
+            setShowPaymentModal(true);
             return;
         }
 
         setSaving(true);
 
         try {
+            // Ask the serial-allocation API which invoice lines are serial-managed.
+            // If any such line has not received a complete confirmed allocation,
+            // stop saving and open the serial allocation popup.
+            const serialHeaderRequest = {
+                APMode: "SalesInvoice",
+                DocType: "SalesInvoice",
+                DocMod: "SalesInvoice",
+                UserId: String(userId ?? ""),
+                Validation: false,
+                CardCode: String(customerDetails?.CardCode ?? customerCode ?? ""),
+                TinNo: String(customerDetails?.GSTinNo ?? ""),
+                Rows: selectedItems.map((item: any) => ({
+                    ...item,
+                    PricePolID: String(item.PricePolID ?? "0"),
+                    PromoID: String(item.PromoID ?? "0"),
+                    BaseEntry: String(item.BaseEntry ?? "0"),
+                    BaseLine: String(item.BaseLine ?? "-1"),
+                    LineId: String(item.LineId ?? ""),
+                    Quantity: Number(item.Quantity ?? item.quantity ?? 0),
+                    Type: String(item.Type ?? ""),
+                    TaxCode: String(item.TaxCode ?? ""),
+                    Product: String(item.Product ?? item.ItemCode ?? item.code ?? ""),
+                    DelWarehouse: String(item.DelWarehouse ?? item.delWarehouse ?? item.Warehouse ?? item.warehouse ?? ""),
+                    Select: String(item.Select ?? ""),
+                })),
+                SelectedSerials: [],
+            };
+
+            const serialHeaderResponse = await axios.post(
+                `${API_ROUTES.apiBaseUrl}/api/SerialBinAllocation/GetSerialHeaders`,
+                serialHeaderRequest
+            );
+            const serialHeaderResult = unwrapSerialResponse(serialHeaderResponse.data);
+            if (serialHeaderResult?.success === false || serialHeaderResult?.Success === false) {
+                throw new Error(
+                    serialHeaderResult?.message ??
+                    serialHeaderResult?.Message ??
+                    "Unable to validate serial-managed invoice items."
+                );
+            }
+
+            const requiredSerialHeaders = getSerialResponseRows(serialHeaderResponse.data);
+            const serialAllocationMissing = requiredSerialHeaders.some((header: any) => {
+                const headerCode = String(header.ItemCode ?? header.itemCode ?? "").trim().toLowerCase();
+                const headerQty = Number(header.Quantity ?? header.quantity ?? 0) || 0;
+                const matchedItem = selectedItems.find((item: any) =>
+                    String(item.ItemCode ?? item.Product ?? item.code ?? "").trim().toLowerCase() === headerCode
+                );
+                const allocatedSerials = Array.isArray(matchedItem?.SelectedSerials)
+                    ? matchedItem.SelectedSerials
+                    : [];
+                const allocatedQty = allocatedSerials.reduce(
+                    (sum: number, serial: any) => sum + (Number(serial.Quantity ?? serial.quantity ?? 0) || 0),
+                    0
+                );
+                return !matchedItem || allocatedSerials.length === 0 ||
+                    Math.abs(headerQty - allocatedQty) > 0.000001;
+            });
+
+            if (serialAllocationMissing) {
+                showPopup(
+                    "Serial selection is mandatory for serial-managed products. Please select the required serial numbers before saving.",
+                    "error"
+                );
+                void handleOpenSerialAllocation();
+                return;
+            }
+
             const itemDetails = selectedItems.map(
                 (item: InvoiceItemRow, index: number) => {
                     // These are the serial details returned by ConfirmSerialAllocation.
@@ -9230,6 +9505,7 @@ export default function SalesInvoicePage({
                             ? serialDetails.map((serial: any) => serial.DistNumber).join(", ")
                             : (item.SerialNo ?? ""),
                         SelectedSerials: serialDetails,
+                        InsType: item.InsType
                     };
                 }
             );
@@ -9242,7 +9518,10 @@ export default function SalesInvoicePage({
                 ...payment.paymentDetails,
                 Amount: Number(payment.amount) || 0,
             }));
-
+            const currentDate = new Date().toISOString().split("T")[0];
+            const selectedGSTTypeName = gstTypes.find(
+                (item) => String(item.Code) === String(selectedGSTType)
+            )?.Name || "";
             const requestData = {
                 UserId: userId,
                 Branch: "VAKM",
@@ -9254,8 +9533,11 @@ export default function SalesInvoicePage({
                 // Customer details
                 CardCode: customerDetails.CardCode || customerCode,
                 CardName: customerDetails.CardName || "",
+                Mobile: customerDetails.County,
                 TinNo: customerDetails.GSTinNo || "",
-                GSTType: selectedGSTType,
+                GSTType: selectedGSTTypeName
+                    ? `gsttrantyp_${selectedGSTTypeName}`
+                    : "",
                 PlaceOfSupply: selectedPlaceOfSupply,
 
                 // Sales employee and finance
@@ -9272,8 +9554,12 @@ export default function SalesInvoicePage({
                 ),
 
                 // Dates
-                PostingDate: invoiceDate || null,
-                DueDate: deliveryDate || invoiceDate || null,
+                // PostingDate: invoiceDate || null,
+                // DueDate: deliveryDate || invoiceDate || null,
+
+
+                PostingDate: currentDate,
+                DueDate: currentDate,
 
                 // General document details
                 Remarks: [
@@ -9323,7 +9609,7 @@ export default function SalesInvoicePage({
                 SelectedSerials: allSelectedSerials,
                 PaymentDetails: paymentDetails,
                 StockTransfer: [],
-                Mobile: customerMobile,
+
                 DocEntry: selectedDocument?.DocEntry ??
                     selectedDocument?.docEntry ??
                     null,
@@ -9345,6 +9631,7 @@ export default function SalesInvoicePage({
                 IsDelivery: isDelivery,
 
                 Approval: selectedApproval,
+                ApprovedBy: selectedApproval,
                 TypeOfCredit: selectedCreditType,
                 TypeOfReturn: "",
 
@@ -9962,15 +10249,32 @@ export default function SalesInvoicePage({
                         <div className="si-item-search-field si-sales-employee-field">
                             <label htmlFor="si-sales-employee">Sales Employee</label>
                             <select
+                                id="si-sales-employee"
                                 value={selectedSalesEmployee}
                                 onChange={(e) => setSelectedSalesEmployee(e.target.value)}
                                 className="w-full border rounded-md px-3 py-2 text-sm"
                             >
                                 <option value="">Select Sales Employee</option>
-
                                 {salesEmployees.map((employee, index) => (
-                                    <option key={index} value={employee}>
+                                    <option key={`${employee}-${index}`} value={employee}>
                                         {employee}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+
+                        <div className="si-item-search-field si-approved-by-field">
+                            <label htmlFor="si-approved-by">Approved By</label>
+                            <select
+                                id="si-approved-by"
+                                value={selectedApproval}
+                                onChange={(e) => setSelectedApproval(e.target.value)}
+                                className="w-full border rounded-md px-3 py-2 text-sm"
+                            >
+                                <option value="">Select Approved By</option>
+                                {approvalList.map((approval, index) => (
+                                    <option key={`${approval.descr}-${index}`} value={approval.descr}>
+                                        {approval.descr}
                                     </option>
                                 ))}
                             </select>
@@ -10000,6 +10304,9 @@ export default function SalesInvoicePage({
                                         <th>SalesEmployee</th>
                                         <th>MRP</th>
                                         <th>Floor Price</th>
+                                        <th>Cumulative</th>
+                                        <th>Warehouse</th>
+                                        <th>Del. Warehouse</th>
                                         <th>Quantity</th>
                                         <th>Details</th>
                                         <th className="si-item-action-header">Delete</th>
@@ -10009,13 +10316,13 @@ export default function SalesInvoicePage({
                                     {selectedItems.length === 0 ? (
                                         <tr>
                                             <td
-                                                colSpan={10}
+                                                colSpan={13}
                                                 className="si-items-empty-row"
                                             >
                                                 No items added. Search for an item above.
                                             </td>
                                         </tr>
-                                    ) : selectedItems.map((item, index) => {
+                                    ) : selectedItems.map((item: any, index) => {
                                         const currentTaxCode = String(item.TaxCode ?? item.taxCode ?? "");
                                         const hasTaxInList = taxCode.some((t: any) =>
                                             String(t.Code ?? t.code ?? t.TaxCode ?? t.taxCode ?? t.Name ?? "") === currentTaxCode
@@ -10074,6 +10381,63 @@ export default function SalesInvoicePage({
                                                 </td>
                                                 <td>{item.MRP ?? "—"}</td>
                                                 <td>{item.Price ?? item.price ?? "—"}</td>
+                                                <td>
+                                                    <input
+                                                        type="number"
+                                                        step="0.01"
+                                                        className="si-grid-input"
+                                                        value={item.Cumulative ?? item.cumulative ?? 0}
+                                                        onChange={(e) =>
+                                                            handleUpdateItemField(
+                                                                index,
+                                                                "Cumulative",
+                                                                e.target.value
+                                                            )
+                                                        }
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === "Enter") {
+                                                                e.preventDefault();
+
+                                                                const cumulativeValue =
+                                                                    Number(e.currentTarget.value) || 0;
+
+                                                                const updatedRows = selectedItems.map(
+                                                                    (row, rowIndex) => {
+                                                                        if (rowIndex !== index) return row;
+
+                                                                        return {
+                                                                            ...row,
+                                                                            Cumulative: cumulativeValue,
+                                                                            cumulative: cumulativeValue,
+                                                                        };
+                                                                    }
+                                                                );
+
+                                                                setSelectedItems(updatedRows);
+
+                                                                // Call API with the updated Cumulative value.
+                                                                void callCalculateTotals(updatedRows);
+                                                            }
+                                                        }}
+                                                        aria-label={`Cumulative line ${index + 1}`}
+                                                    />
+                                                </td>
+                                                <td>{String(item.Warehouse ?? item.warehouse ?? "—")}</td>
+                                                <td>
+                                                    <select
+                                                        className="si-grid-select"
+                                                        value={String(item.DelWarehouse ?? item.delWarehouse ?? item.DeliveryWarehouse ?? "")}
+                                                        onChange={(e) => handleUpdateItemField(index, "DelWarehouse", e.target.value)}
+                                                        aria-label={`Delivery warehouse line ${index + 1}`}
+                                                    >
+                                                        <option value="">Select</option>
+                                                        {deliveryWarehouses.map((wh) => (
+                                                            <option key={wh.whsCode} value={wh.whsCode}>
+                                                                {wh.whsCode}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </td>
                                                 <td>
                                                     <div className="si-qty-stepper">
                                                         <button
@@ -10226,9 +10590,13 @@ export default function SalesInvoicePage({
                             />
                         </div>
 
+
                         <div className="si-total-row si-total-discount-row">
                             <label>Discount</label>
+
                             <div className="si-discount-inputs">
+
+                                {/* Discount Percentage */}
                                 <input
                                     type="number"
                                     min="0"
@@ -10237,28 +10605,45 @@ export default function SalesInvoicePage({
                                     placeholder="0"
                                     value={discountPercent}
                                     onChange={(e) => {
-                                        setDiscountPercent(e.target.value);
-                                        if (e.target.value !== "") setDiscountAmount("");
+                                        const value = e.target.value;
+
+                                        setDiscountPercent(value);
+                                        setDiscountAmount("");
+
+                                        void callCalculateTotals(
+                                            selectedItems,
+                                            value,
+                                            ""
+                                        );
                                     }}
                                 />
+
                                 <span>%</span>
+
+                                {/* Discount Amount */}
                                 <input
                                     type="number"
                                     min="0"
                                     step="0.01"
-                                    placeholder={invoiceSummary.effectiveDiscount.toFixed(2)}
-                                    value={
-                                        discountPercent !== ""
-                                            ? invoiceSummary.effectiveDiscount.toFixed(2)
-                                            : discountAmount
-                                    }
+                                    placeholder="0.00"
+                                    value={discountAmount}
                                     onChange={(e) => {
+                                        const value = e.target.value;
+
+                                        setDiscountAmount(value);
                                         setDiscountPercent("");
-                                        setDiscountAmount(e.target.value);
+
+                                        void callCalculateTotals(
+                                            selectedItems,
+                                            "",
+                                            value
+                                        );
                                     }}
                                 />
+
                             </div>
                         </div>
+
 
                         <div className="si-total-row">
                             <label>Rounding</label>
@@ -10425,45 +10810,6 @@ export default function SalesInvoicePage({
                                             </option>
                                         ))}
                                     </select>
-                                </div>
-
-                                <div className="si-field">
-                                    <label htmlFor="si-modal-del-wh">DelWarehouse</label>
-
-                                    <select
-                                        id="si-modal-del-wh"
-                                        value={String(
-                                            activeItem.DelWarehouse ??
-                                            activeItem.DeliveryWarehouse ??
-                                            activeItem.Warehouse ??
-                                            ""
-                                        )}
-                                        onChange={(e) =>
-                                            handleUpdateItemField(
-                                                activeItemIndex,
-                                                "DelWarehouse",
-                                                e.target.value
-                                            )
-                                        }
-                                    >
-                                        <option value="">Select</option>
-
-                                        {deliveryWarehouses.map((wh) => (
-                                            <option key={wh.whsCode} value={wh.whsCode}>
-                                                {wh.whsCode}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-
-                                <div className="si-field">
-                                    <label htmlFor="si-modal-cumulative">Cumulative</label>
-                                    <input
-                                        id="si-modal-cumulative"
-                                        type="number"
-                                        value={activeItem.Cumulative ?? 0}
-                                        onChange={(e) => handleUpdateItemField(activeItemIndex, "Cumulative", e.target.value)}
-                                    />
                                 </div>
 
                                 <div className="si-field">
@@ -11019,7 +11365,7 @@ export default function SalesInvoicePage({
                         const rowSerials = returnedSerials.filter((serial: any) =>
                             headersForRow.some((header) =>
                                 String(header.ItemCode ?? "").trim().toLowerCase() ===
-                                    String(serial.ItemCode ?? "").trim().toLowerCase() &&
+                                String(serial.ItemCode ?? "").trim().toLowerCase() &&
                                 String(header.LineNo ?? "") === String(serial.LineNo ?? "")
                             )
                         );
@@ -11113,82 +11459,201 @@ export default function SalesInvoicePage({
                     setShowSerialModal(false);
                 };
 
+
                 const handleUpdateSerials = async (continueOldStock = false) => {
                     if (serialConfirmLoading) return;
+
                     try {
                         setSerialConfirmLoading(true);
                         setSerialError("");
 
                         const selectedSerials: Record<string, any>[] = [];
+
+                        // Step 1: Validate and collect selected serial numbers
                         for (let headerIndex = 0; headerIndex < serialHeaderRows.length; headerIndex += 1) {
+
                             const header = serialHeaderRows[headerIndex];
-                            const required = Number(header.Quantity ?? header.quantity ?? 0) || 0;
+
+                            const required =
+                                Number(header.Quantity ?? header.quantity ?? 0) || 0;
+
                             const selected = (serialDraftMap[headerIndex] ?? []).filter(
                                 (serial) => serial.selected
                             );
+
                             const allocated = selected.reduce(
-                                (sum, serial) => sum + (Number(serial.quantity) || 0), 0
+                                (sum, serial) => sum + (Number(serial.quantity) || 0),
+                                0
                             );
 
                             if (Math.abs(required - allocated) > 0.000001) {
+
                                 setSerialSelectedIdx(headerIndex);
+
                                 setSerialError(
                                     `Please allocate the required quantity for ${header.ItemCode}. Required: ${required.toFixed(2)}, Allocated: ${allocated.toFixed(2)}.`
                                 );
+
                                 return;
                             }
 
-                            selected.forEach((serial) => selectedSerials.push({
-                                ItemCode: String(header.ItemCode ?? ""),
-                                LineNo: Number(header.LineNo ?? header.__sourceRowIndex ?? headerIndex),
-                                DistNumber: serial.serialNo,
-                                SerialNo: serial.serialNo,
-                                Quantity: Number(serial.quantity),
-                                Select: true,
-                                AgingDays: Number(serial.agingDays) || 0,
-                                WhsCode: serial.warehouse || header.WhsCode || "",
-                                SysNumber: serial.SysNumber ?? null,
-                                BinEntry: serial.BinEntry ?? null,
-                                InDate: serial.InDate ?? null,
-                            }));
+                            selected.forEach((serial) => {
+
+                                selectedSerials.push({
+                                    ItemCode: String(header.ItemCode ?? ""),
+
+                                    LineNo: Number(
+                                        header.LineNo ??
+                                        header.__sourceRowIndex ??
+                                        headerIndex
+                                    ),
+
+                                    DistNumber: String(serial.serialNo ?? ""),
+                                    SerialNo: String(serial.serialNo ?? ""),
+
+                                    Quantity: Number(serial.quantity ?? 0),
+
+                                    Select: true,
+
+                                    AgingDays: Number(serial.agingDays) || 0,
+
+                                    WhsCode: String(
+                                        serial.warehouse ??
+                                        header.WhsCode ??
+                                        ""
+                                    ),
+
+                                    SysNumber: serial.SysNumber != null
+                                        ? String(serial.SysNumber)
+                                        : "",
+
+                                    BinEntry: serial.BinEntry != null
+                                        ? Number(serial.BinEntry)
+                                        : null,
+
+                                    InDate: String(serial.InDate ?? ""),
+
+                                    ScanNo: String(serial.ScanNo ?? ""),
+
+                                    RowNo: Number(serial.RowNo ?? 0),
+
+                                    ManageBy: String(serial.ManageBy ?? "")
+                                });
+                            });
                         }
 
+                        // Step 2: Ensure at least one serial is selected
                         if (selectedSerials.length === 0) {
                             setSerialError("Please select at least one serial number.");
                             return;
                         }
 
-                        const payload = continueOldStock && pendingOldStockPayload
-                            ? { ...pendingOldStockPayload, ContinueOldStock: true }
-                            : {
-                                DocType: "SalesInvoice",
-                                DocMod: "SalesInvoice",
-                                RequiredQuantity: selectedSerials.reduce(
-                                    (sum, serial) => sum + Number(serial.Quantity || 0), 0
-                                ),
-                                TotalQuantity: selectedSerials.reduce(
-                                    (sum, serial) => sum + Number(serial.Quantity || 0), 0
-                                ),
-                                Validation: false,
-                                ContinueOldStock: false,
-                                UserId: userId,
-                                PlaceSupply: selectedPlaceOfSupply,
-                                CardCode: customerDetails?.CardCode ?? customerCode,
-                                TinNo: customerDetails?.GSTinNo ?? "",
+                        // Step 3: Normalize document rows to match C# model
+                        const normalizedRows = selectedItems.map((row: any) => ({
+
+                            LineId: String(row.LineId ?? ""),
+                            Select: String(row.Select ?? ""),
+
+                            BaseEntry: String(row.BaseEntry ?? "0"),
+
+                            ItemCode: String(row.ItemCode ?? ""),
+                            Product: String(row.Product ?? ""),
+
+                            Quantity: Number(row.Quantity ?? 0),
+
+                            WhsCode: String(row.WhsCode ?? ""),
+                            DelWarehouse: String(row.DelWarehouse ?? ""),
+
+                            BaseLine: String(row.BaseLine ?? "-1"),
+
+                            Type: String(row.Type ?? ""),
+                            TaxCode: String(row.TaxCode ?? ""),
+
+                            // Important: C# expects string, not number
+                            PricePolID: String(row.PricePolID ?? "0"),
+
+                            PromoID: String(row.PromoID ?? "0")
+                        }));
+
+                        // Step 4: Calculate total allocated quantity
+                        const totalQuantity = selectedSerials.reduce(
+                            (sum, serial) => sum + Number(serial.Quantity || 0),
+                            0
+                        );
+
+                        // Step 5: Build request payload
+                        let payload: any;
+
+                        if (continueOldStock && pendingOldStockPayload) {
+
+                            payload = {
+                                ...pendingOldStockPayload,
+
+                                ContinueOldStock: true,
+
                                 SelectedSerials: selectedSerials,
-                                Rows: selectedItems,
+
+                                Rows: normalizedRows
                             };
 
+                        } else {
+
+                            payload = {
+                                DocType: "SalesInvoice",
+
+                                DocMod: "SalesInvoice",
+
+                                UserId: String(userId ?? ""),
+
+                                Validation: false,
+
+                                RequiredQuantity: totalQuantity,
+
+                                TotalQuantity: totalQuantity,
+
+                                PlaceSupply: String(selectedPlaceOfSupply ?? ""),
+
+                                CardCode: String(
+                                    customerDetails?.CardCode ??
+                                    customerCode ??
+                                    ""
+                                ),
+
+                                TinNo: String(customerDetails?.GSTinNo ?? ""),
+
+                                ContinueOldStock: false,
+
+                                SelectedSerials: selectedSerials,
+
+                                Rows: normalizedRows
+                            };
+                        }
+
+                        // Step 6: Call API
+                        console.log(
+                            "Confirm Serial Allocation Payload:",
+                            JSON.stringify(payload, null, 2)
+                        );
+
                         await callConfirmSerialAllocation(payload);
+
                     } catch (error: any) {
-                        console.error("Serial allocation confirmation error:", error);
+
+                        console.error(
+                            "Serial allocation confirmation error:",
+                            error
+                        );
+
                         setSerialError(
                             error?.response?.data?.message ??
                             error?.response?.data?.Message ??
+                            error?.response?.data?.title ??
                             error?.message ??
                             "Failed to confirm serial allocation."
                         );
+
                     } finally {
+
                         setSerialConfirmLoading(false);
                     }
                 };
@@ -11437,7 +11902,6 @@ export default function SalesInvoicePage({
                                     <table className="si-items-table si-invoice-list-table">
                                         <thead>
                                             <tr>
-                                                <th>Delete</th>
                                                 <th>Select</th>
                                                 <th>Serial No</th>
                                                 <th>Quantity</th>
@@ -11448,33 +11912,18 @@ export default function SalesInvoicePage({
                                         <tbody>
                                             {serialDetailLoading ? (
                                                 <tr>
-                                                    <td colSpan={6} className="si-items-empty-row">
+                                                    <td colSpan={5} className="si-items-empty-row">
                                                         Loading serial details...
                                                     </td>
                                                 </tr>
                                             ) : currentSerials.length === 0 ? (
                                                 <tr>
-                                                    <td colSpan={6} className="si-items-empty-row">
+                                                    <td colSpan={5} className="si-items-empty-row">
                                                         No serial details returned for this item.
                                                     </td>
                                                 </tr>
                                             ) : currentSerials.map((s, sIdx) => (
                                                 <tr key={`${s.serialNo}-${sIdx}`}>
-                                                    <td>
-                                                        <button
-                                                            type="button"
-                                                            className="si-added-payment-remove"
-                                                            onClick={() =>
-                                                                setSerialDraftMap((prev) => ({
-                                                                    ...prev,
-                                                                    [serialSelectedIdx]: (prev[serialSelectedIdx] ?? []).filter((_, i) => i !== sIdx),
-                                                                }))
-                                                            }
-                                                            aria-label="Delete serial"
-                                                        >
-                                                            ×
-                                                        </button>
-                                                    </td>
                                                     <td>
                                                         <input
                                                             type="checkbox"
@@ -11882,33 +12331,38 @@ export default function SalesInvoicePage({
                                             summary = [upiBankName, upiTransId && `Txn: ${upiTransId}`, upiMachine].filter(Boolean).join(" · ");
                                         }
 
-                                        setAddedPayments((prev) => [
-                                            ...prev,
-                                            {
-                                                id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                                                mode: paymentMethod,
-                                                amount: payAmt,
-                                                summary: summary || paymentMethod,
-                                                paymentDetails: {
-                                                    Type: paymentMethod,
-                                                    Amount: payAmt,
-                                                    Date: paymentMethod === "Cheque" ? chequeDate :
-                                                        paymentMethod === "Bank Transfer" ? transferDate : currentDate,
-                                                    ChequeNo: paymentMethod === "Cheque" ? chequeNo : "",
-                                                    Bank: paymentMethod === "Cheque" ? chequeBankName :
-                                                        paymentMethod === "UPI" ? upiBankName : "",
-                                                    GLAcct: paymentMethod === "Bank Transfer" ? glAccount : "",
-                                                    Ref: paymentMethod === "Bank Transfer" ? transferReference :
-                                                        paymentMethod === "UPI" ? upiTransId : "",
-                                                    CardNo: paymentMethod === "Card" ? cardNo : "",
-                                                    VoucherNo: paymentMethod === "Card" ? voucherNo : "",
-                                                    CardType: paymentMethod === "Card" ? pymtType : "",
-                                                    Mach: paymentMethod === "Card" ? cardMachine :
-                                                        paymentMethod === "UPI" ? upiMachine : "",
-                                                    PayType: paymentMethod,
-                                                },
-                                            },
-                                        ]);
+
+                                        const newPayment = {
+                                            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                            mode: paymentMethod,
+                                            amount: payAmt,
+                                            summary: summary || paymentMethod,
+                                            paymentDetails: {
+                                                Type: paymentMethod,
+                                                Amount: payAmt,
+                                                Date: currentDate,
+                                                PayType: paymentMethod
+                                            }
+                                        };
+
+                                        setAddedPayments(prev => {
+                                            const updatedPayments = [
+                                                ...prev,
+                                                newPayment
+                                            ];
+
+                                            void callCalculateTotals(
+                                                selectedItems,
+                                                discountPercent,
+                                                discountAmount,
+                                                updatedPayments
+                                            );
+
+                                            return updatedPayments;
+                                        });
+
+                                        setPaymentEntryAmount("");
+
                                         setPaymentEntryAmount("");
                                     }}
                                 >
@@ -12838,7 +13292,8 @@ export default function SalesInvoicePage({
 
                 @media (max-width: 1050px) {
                     .si-item-search-panel { grid-template-columns: 1fr 2fr; }
-                    .si-sales-employee-field { grid-column: 1 / -1; }
+                    .si-sales-employee-field,
+                    .si-approved-by-field { grid-column: 1 / -1; }
                     .si-customer-grid {
                         grid-template-columns: repeat(2, minmax(0, 1fr));
                     }
@@ -12864,7 +13319,8 @@ export default function SalesInvoicePage({
                     }
 
                     .si-item-search-panel { grid-template-columns: 1fr; }
-                    .si-sales-employee-field { grid-column: auto; }
+                    .si-sales-employee-field,
+                    .si-approved-by-field { grid-column: auto; }
                     .si-items-grid-heading { align-items: flex-start; flex-direction: column; }
                     .si-customer-grid,
                     .si-invoice-grid {
@@ -14546,9 +15002,11 @@ export default function SalesInvoicePage({
                 }
 
                 .si-serial-modal {
-                    max-width: 920px !important;
-                    width: 94vw !important;
-                    max-height: 88vh !important;
+                    max-width: 1180px !important;
+                    width: 97vw !important;
+                    max-height: 96vh !important;
+                    height: auto !important;
+                    overflow: visible !important;
                 }
 
                 .si-serial-body {
@@ -14556,6 +15014,8 @@ export default function SalesInvoicePage({
                     flex-direction: column;
                     gap: 10px;
                     padding: 12px 16px;
+                    max-height: none !important;
+                    overflow: visible !important;
                 }
 
                 .si-serial-find-row,
@@ -14592,12 +15052,22 @@ export default function SalesInvoicePage({
                 }
 
                 .si-serial-table-wrap {
-                    max-height: 210px;
-                    min-height: 150px;
-                    overflow-y: auto;
+                    max-height: none !important;
+                    min-height: 180px;
+                    height: auto !important;
+                    overflow: visible !important;
                     border: 1px solid var(--si-border);
                     border-radius: 6px;
-                    scrollbar-width: thin;
+                }
+
+                .si-serial-modal .si-items-table {
+                    min-width: 0 !important;
+                    width: 100% !important;
+                }
+
+                .si-serial-modal .si-items-table th,
+                .si-serial-modal .si-items-table td {
+                    padding: 8px 10px !important;
                 }
 
                 .si-serial-load-group {
@@ -14693,14 +15163,21 @@ export default function SalesInvoicePage({
                 }
 
                 .si-items-table-scroll {
-                    overflow-x: hidden !important;
+                    width: 100%;
+                    overflow-x: auto !important;
                     overflow-y: auto !important;
                 }
 
                 .si-items-dynamic-table {
-                    width: 100% !important;
-                    min-width: 0 !important;
+                    width: max-content !important;
+                    min-width: 1120px !important;
                     table-layout: auto;
+                }
+
+                .si-items-dynamic-table th:nth-child(11),
+                .si-items-dynamic-table td:nth-child(11) {
+                    min-width: 112px !important;
+                    width: 112px !important;
                 }
 
                 .si-items-dynamic-table th,
@@ -15034,7 +15511,136 @@ export default function SalesInvoicePage({
     }
 }
 
-            `}</style>
+           
+                /* SERIAL POPUP: keep action buttons visible at all times */
+                .si-modal-backdrop:has(.si-serial-modal) {
+                    align-items: center !important;
+                    justify-content: center !important;
+                    padding: 10px !important;
+                    overflow-y: auto !important;
+                }
+
+                .si-serial-modal {
+                    display: flex !important;
+                    flex-direction: column !important;
+                    width: min(1240px, calc(100vw - 20px)) !important;
+                    max-width: 1240px !important;
+                    height: min(94vh, 900px) !important;
+                    max-height: 94vh !important;
+                    min-height: 0 !important;
+                    margin: auto !important;
+                    overflow: hidden !important;
+                    position: relative !important;
+                    box-sizing: border-box !important;
+                }
+
+                .si-serial-modal > .si-modal-header {
+                    flex: 0 0 auto !important;
+                }
+
+                .si-serial-modal > .si-serial-body {
+                    display: flex !important;
+                    flex: 1 1 auto !important;
+                    flex-direction: column !important;
+                    min-height: 0 !important;
+                    max-height: none !important;
+                    overflow-y: auto !important;
+                    overflow-x: hidden !important;
+                    padding: 10px 16px !important;
+                }
+
+                .si-serial-modal .si-serial-table-wrap {
+                    flex: 0 0 auto !important;
+                    max-height: none !important;
+                    min-height: 120px !important;
+                    height: auto !important;
+                    overflow: visible !important;
+                }
+
+                .si-serial-modal > .si-modal-footer {
+                    display: flex !important;
+                    flex: 0 0 auto !important;
+                    position: relative !important;
+                    z-index: 5 !important;
+                    justify-content: flex-end !important;
+                    align-items: center !important;
+                    gap: 10px !important;
+                    min-height: 54px !important;
+                    padding: 10px 16px !important;
+                    margin: 0 !important;
+                    border-top: 1px solid var(--si-border) !important;
+                    background: var(--si-card) !important;
+                    visibility: visible !important;
+                    opacity: 1 !important;
+                }
+
+                .si-serial-modal > .si-modal-footer button {
+                    display: inline-flex !important;
+                    flex: 0 0 auto !important;
+                    align-items: center !important;
+                    justify-content: center !important;
+                    min-width: 100px !important;
+                    min-height: 34px !important;
+                    visibility: visible !important;
+                    opacity: 1 !important;
+                    position: relative !important;
+                    z-index: 6 !important;
+                }
+
+                .si-serial-modal .si-serial-old-stock-actions {
+                    display: flex !important;
+                    flex: 0 0 auto !important;
+                    justify-content: flex-end !important;
+                    gap: 8px !important;
+                    visibility: visible !important;
+                }
+
+                .si-serial-modal .si-serial-old-stock-actions button {
+                    display: inline-flex !important;
+                    min-width: 100px !important;
+                    min-height: 34px !important;
+                }
+
+                @media (max-width: 760px) {
+                    .si-modal-backdrop:has(.si-serial-modal) {
+                        align-items: flex-start !important;
+                        padding: 6px !important;
+                    }
+
+                    .si-serial-modal {
+                        width: calc(100vw - 12px) !important;
+                        height: 96vh !important;
+                        max-height: 96vh !important;
+                    }
+
+                    .si-serial-modal > .si-serial-body {
+                        padding: 8px !important;
+                    }
+
+                    .si-serial-modal > .si-modal-footer {
+                        padding: 8px !important;
+                    }
+                }
+                    /* Keep Search By, Search Item, Sales Employee and Approved By in one row */
+@media (min-width: 1101px) {
+    .si-item-search-panel {
+        grid-template-columns:
+            minmax(100px, 0.7fr)
+            minmax(160px, 1.2fr)
+            minmax(140px, 1fr)
+            minmax(140px, 1fr) !important;
+    }
+
+    .si-item-lookup-field,
+    .si-sales-employee-field,
+    .si-approved-by-field {
+        grid-column: auto !important;
+        min-width: 0;
+    }
+}
+                     `}
+
+            </style>
         </div>
     );
 }
