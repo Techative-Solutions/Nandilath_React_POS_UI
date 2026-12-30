@@ -5499,39 +5499,34 @@ label .st-kbd,
 
 .grpo-freight-table th:nth-child(1),
 .grpo-freight-table td:nth-child(1) {
-  width: 58px;
-  text-align: center;
+  width: 22%;
+  text-align: left;
 }
 
 .grpo-freight-table th:nth-child(2),
 .grpo-freight-table td:nth-child(2) {
-  width: 21%;
+  width: 22%;
 }
 
 .grpo-freight-table th:nth-child(3),
 .grpo-freight-table td:nth-child(3) {
-  width: 21%;
+  width: 16%;
+  text-align: right;
 }
 
 .grpo-freight-table th:nth-child(4),
 .grpo-freight-table td:nth-child(4) {
-  width: 15%;
-  text-align: right;
+  width: 17%;
 }
 
 .grpo-freight-table th:nth-child(5),
 .grpo-freight-table td:nth-child(5) {
-  width: 16%;
+  width: 11%;
 }
 
 .grpo-freight-table th:nth-child(6),
 .grpo-freight-table td:nth-child(6) {
-  width: 13%;
-}
-
-.grpo-freight-table th:nth-child(7),
-.grpo-freight-table td:nth-child(7) {
-  width: 14%;
+  width: 12%;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
