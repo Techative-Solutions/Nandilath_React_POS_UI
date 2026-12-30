@@ -1,4 +1,4 @@
-const apiBaseUrl = "https://localhost:7131";
+const apiBaseUrl = "https://localhost:44339";
 
 export const API_ROUTES = {
   apiBaseUrl,
